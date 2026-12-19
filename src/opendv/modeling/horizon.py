@@ -17,12 +17,8 @@ from opendv.modeling._horizon_helpers import (
     resolve_s606_resume_action,
     with_revert_option,
 )
-from opendv.modeling._modeling_progress import (
-    OnLiveStateFn,
-    emit_horizon_progress,
-    notify_live_state,
-    stage_payload,
-)
+from opendv.modeling._modeling_progress import OnLiveStateFn, stage_payload
+from opendv.modeling._progress_preview import emit_horizon_progress, notify_live_state
 from opendv.modeling._v8_anchor import compute_steering_model_score
 from opendv.modeling.critics import evaluate_v7_and_v6b, run_v8_horizon_critic
 from opendv.modeling.models import make_v8_low_score_question
@@ -37,7 +33,7 @@ from opendv.models.diagnostics import HorizonQuestion
 from opendv.models.events import RunCheckpointRecord
 from opendv.models.json_hasher import sha256_jcs
 from opendv.models.modeling_decisions import ProjectModelingDecision
-from opendv.models.modeling_preferences import ModelingPreferences
+from opendv.models.modeling_preferences import ModelingPreferences, ProvingRowStorePort
 from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import CEGAR_POLICY_SPECS, CegarPolicy, HarnessBudget, ModelTier
 from opendv.models.project import EvolutionLockSpec, HorizonAssumptionSpec
@@ -104,6 +100,7 @@ async def run_v8_outer_loop(
     active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
     prior_v8_verdict: HorizonCriticVerdict | None = None,
     ontology: GraphAOntology | None = None,
+    proving_row_store: ProvingRowStorePort | None = None,
 ) -> HorizonOutcome:
     """Execute bounded V8 Horizon outer loop (<= 1 steer, <= 1 post-steer V8 pass)."""
     assumptions = list(horizon_assumptions)
@@ -244,6 +241,7 @@ async def run_v8_outer_loop(
             prover=prover,
             active_decisions=active_modeling_decisions,
             apply_wave_delta=False,
+            proving_row_store=proving_row_store,
         )
     except ValueError:
         return _hold(v, [_q(
@@ -351,6 +349,7 @@ async def run_v8_step(ctx: Any, best: Any) -> HorizonOutcome:
         sanitize_text=req.sanitize_text, on_draft_preview=req.on_draft_preview,
         wave_number=ctx.wave_number, active_modeling_decisions=req.active_modeling_decisions,
         prior_v8_verdict=ctx.prior_v8_verdict, ontology=req.ontology,
+        proving_row_store=req.proving_row_store,
     )
 
 

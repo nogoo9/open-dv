@@ -98,7 +98,7 @@ def mark_run_failed(
     detail: str,
 ) -> None:
     """Persist FAILED RunStateResp and emit RUN_FAILED stream event if not already emitted."""
-    from opendv.service.workflows._run_adapters import ServiceRunEventSink
+    from opendv.service.workflows._run_event_sink import ServiceRunEventSink
 
     if state.status != "FAILED":
         record_run_state(

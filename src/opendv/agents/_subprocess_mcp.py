@@ -7,8 +7,16 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
+from opendv.agents._runner_concurrency import (
+    compute_backoff_delay,
+    extract_retry_after_seconds,
+    is_rate_limit_error,
+)
+from opendv.agents.cli_subprocess_base import is_auth_error, redact_telemetry_text
 from opendv.agents.ports import RoleKind
+from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import RunStep
+from opendv.models.project import HarnessProvider
 
 
 def build_empty_mcp_config_json() -> str:
@@ -93,10 +101,55 @@ def _extract_cli_error_text(payload: Mapping[str, Any] | None) -> str:
     return ""
 
 
+def handle_cli_retry_or_raise(
+    err_msg: str,
+    *,
+    provider: HarnessProvider,
+    prefix: str,
+    run_id: str,
+    rate_limit_attempt: int,
+    max_rate_limit_retries: int,
+    backoff_base_seconds: float,
+    backoff_max_seconds: float,
+    init_attempt: int,
+    max_init_attempts: int,
+    can_retry_init: bool,
+) -> tuple[float | None, int, int]:
+    """Return (sleep_seconds, next_rate_limit_attempt, next_init_attempt) or raise OpenDVError."""
+    auth_err = is_auth_error(err_msg, provider=provider)
+    if (
+        rate_limit_attempt < max_rate_limit_retries
+        and not auth_err
+        and is_rate_limit_error(err_msg)
+    ):
+        delay = compute_backoff_delay(
+            rate_limit_attempt,
+            base_seconds=backoff_base_seconds,
+            max_seconds=backoff_max_seconds,
+            retry_after_seconds=extract_retry_after_seconds(err_msg),
+        )
+        return delay, rate_limit_attempt + 1, init_attempt
+    if (
+        init_attempt + 1 < max_init_attempts
+        and can_retry_init
+        and not auth_err
+        and _is_transient_agy_init_error(err_msg)
+    ):
+        nxt = init_attempt + 1
+        return 1.5 * nxt, rate_limit_attempt, nxt
+    err_code = ErrorCode.AGENT_NOT_CONFIGURED if auth_err else ErrorCode.AGENT_EXECUTION_FAILED
+    raise OpenDVError(
+        f"{prefix}: {redact_telemetry_text(err_msg)[:300]}",
+        error_code=err_code,
+        run_id=run_id,
+    )
+
+
 __all__ = [
     "_extract_cli_error_text",
     "_is_transient_agy_init_error",
     "_prepare_agy_workspace_mcp",
     "build_broker_mcp_config_json",
     "build_empty_mcp_config_json",
+    "handle_cli_retry_or_raise",
 ]

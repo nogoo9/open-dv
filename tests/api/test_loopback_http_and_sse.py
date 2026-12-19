@@ -49,6 +49,7 @@ from tests.api._api_test_helpers import (
     wait_run_via_sse,
 )
 from tests.fixtures.scale_200 import build_scale_200_sqlite
+from tests.helpers import extract_prompt_json
 from tests.helpers.archive_builder import ArchiveFixtureBuilder
 from tests.helpers.fake_external_mcp import LoopbackFakeExternalMcpServer
 from tests.helpers.mock_harness import DeterministicMockHarness, MockTurnScript
@@ -2392,7 +2393,7 @@ async def test_remediation_s6_05_s6_06_resume_payload_and_step4_isolation(tmp_pa
 
     async def _sync_on_turn(request: Any) -> None:
         if request.agent_id == "ship-vault":
-            prompt_data = json.loads(request.prompt)
+            prompt_data = extract_prompt_json(request.prompt)
             observed_ship.append(
                 (
                     request.attempt,
@@ -3013,7 +3014,7 @@ async def test_r4_certified_fast_in_place_horizon_upgrade_wave1_and_wave2(
     state: dict[str, Any] = {"wave": 1, "v8_score": 93}
 
     def _sel(req: Any) -> MockTurnScript:
-        pid = str(json.loads(req.prompt)["project_id"]) if req.agent_id == "ship-vault" else "p-fast-1"
+        pid = str(extract_prompt_json(req.prompt)["project_id"]) if req.agent_id == "ship-vault" else "p-fast-1"
         if req.agent_id == "ship-vault":
             profs = load_project_profiles(svc, pid)
             if state["wave"] == 1:

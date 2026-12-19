@@ -1,9 +1,13 @@
 import { api } from "../api/client";
 import type {
 	ColumnExclusionSpec,
+	DeltaSynthesisPlan,
 	FreshnessEnvelope,
+	HorizonCriticVerdict,
+	ModelingProgressPayload,
 	OntologyGlossaryResp,
 	ProblemDetails,
+	ProofScopeEnum,
 	RunStreamEvent,
 	VaultStatusResp,
 } from "../api/openapi";
@@ -13,6 +17,12 @@ import type { DiscoveryProgressState, DrawerKind } from "./visibilitySelectors";
 
 export type { ModelingProgressState } from "./modelingProgressSelectors";
 export type { DiscoveryProgressState } from "./visibilitySelectors";
+export type {
+	DeltaSynthesisPlan,
+	HorizonCriticVerdict,
+	ModelingProgressPayload,
+	ProofScopeEnum,
+};
 
 export const VISIBILITY_RESET_PATCH = {
 	stage1QueueActiveDetail: null as ProblemDetails | null,

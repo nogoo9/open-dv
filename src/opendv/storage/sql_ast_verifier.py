@@ -5,7 +5,10 @@ Strictly Layer 2a: imports only opendv.models, dialects, sqlglot, and stdlib.
 
 from __future__ import annotations
 
+import hashlib
 import re
+import threading
+from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from typing import Any
@@ -360,6 +363,52 @@ def _verify_chunk_cached(
 class SqlAstVerifier:
     """Deterministic single-pass SQL AST verifier for EVAL-AST-01 and Alg A.6."""
 
+    def __init__(self, *, max_cache_size: int = 50_000) -> None:
+        self._max_cache_size = max_cache_size
+        self._cache: OrderedDict[tuple[str, str], tuple[
+            tuple[tuple[str, str, str], ...],
+            tuple[str, ...],
+            tuple[tuple[str, bool], ...],
+            tuple[tuple[str, str, tuple[str, ...]], ...],
+            tuple[tuple[str, tuple[str, ...]], ...],
+            tuple[ZoneIoTuple, ...],
+        ]] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def _verify_chunk_cached(self, dialect: str, dialect_version: str, chunk: str) -> tuple[
+        tuple[tuple[str, str, str], ...],
+        tuple[str, ...],
+        tuple[tuple[str, bool], ...],
+        tuple[tuple[str, str, tuple[str, ...]], ...],
+        tuple[tuple[str, tuple[str, ...]], ...],
+        tuple[ZoneIoTuple, ...],
+    ]:
+        norm_chunk = chunk.strip()
+        hasher = hashlib.sha256()
+        hasher.update(norm_chunk.encode("utf-8"))
+        hasher.update(b"\0")
+        hasher.update(dialect.encode("utf-8"))
+        hasher.update(b"\0")
+        hasher.update(dialect_version.encode("utf-8"))
+        stmt_sha = hasher.hexdigest()
+        cache_key = (dialect_version, stmt_sha)
+
+        with self._lock:
+            if cache_key in self._cache:
+                self._cache.move_to_end(cache_key)
+                return self._cache[cache_key]
+
+        res = _verify_chunk_cached(dialect, chunk)
+
+        with self._lock:
+            if cache_key in self._cache:
+                self._cache.move_to_end(cache_key)
+            else:
+                self._cache[cache_key] = res
+                if len(self._cache) > self._max_cache_size:
+                    self._cache.popitem(last=False)
+        return res
+
     def verify_sql(
         self,
         sql: str,
@@ -373,6 +422,7 @@ class SqlAstVerifier:
         """Verify SQL script against EVAL-AST-01 and Alg A.6 rules in a single AST pass."""
         profile = get_dialect_profile(target_or_dialect)
         dialect = profile.sqlglot_dialect or "duckdb"
+        dialect_version = getattr(profile, "dialect_version", None) or str(profile.target_id)
         diags: list[VerifierDiagnostic] = []
         planned_hub_map = (
             {h.hub_name.lower(): h.hub_name for h in ir.hubs if h.is_planned_concept}
@@ -385,7 +435,9 @@ class SqlAstVerifier:
         zone_io_all: list[ZoneIoTuple] = []
 
         for chunk in _split_sql_statements(sql, track_blocks=(dialect == "tsql")):
-            cdiags, ctables, cdml, chd_folds, cwin, czio = _verify_chunk_cached(dialect, chunk)
+            cdiags, ctables, cdml, chd_folds, cwin, czio = (
+                self._verify_chunk_cached(dialect, dialect_version, chunk)
+            )
             diags.extend(_diag(r, e, m) for r, e, m in cdiags)
             for tname in ctables:
                 if (canon_name := planned_hub_map.get(tname)) is not None:

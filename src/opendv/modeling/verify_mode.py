@@ -429,7 +429,12 @@ def verify_draft_vault(
         )
 
     ctx = _build_verifier_context(request)
-    report = run_v1_to_v6_gates(cert_ir, ctx, prover=effective_prover)
+    report = run_v1_to_v6_gates(
+        cert_ir,
+        ctx,
+        prover=effective_prover,
+        proving_row_store=request.proving_row_store,
+    )
     report = _inject_extra_v1_diags(report, structural_diags, request=request)
 
     cert_ir = attach_wave_delta(

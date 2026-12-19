@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, overload
 
 from opendv.models.document_ir import SourceBlob
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.project_spi import ArtifactKind, ProjectChangeSet, SourceMutation
 from opendv.models.sources import (
     ConnectorAdapterSpec,
     ConnectorConfigPayload,
@@ -33,10 +32,6 @@ from opendv.models.wire_dtos_visibility import TableIndexPageResp
 from opendv.project.core._leases import ensure_no_live_leases
 from opendv.project.core.service import ProjectService
 from opendv.project.spi import RuntimeCoordinationStore
-from opendv.service._glossary_store import (
-    clear_catalog_descriptions,
-    save_catalog_descriptions_unlocked,
-)
 from opendv.service.parsing_svc import ParsingService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.workflows._containment_projection import invalidate_project_containment_cache
@@ -45,13 +40,10 @@ from opendv.service.workflows._discovery_source_ops import (
 )
 from opendv.service.workflows._discovery_source_ops import (
     commit_source_mutation,
-    get_active_artifact_or_none,
     reattach_source_op,
-    require_source_summary,
     validate_uploaded_source_payload,
 )
 from opendv.service.workflows._discovery_wave_ops import (
-    active_evolution_locks_for_project,
     resolve_governed_write_wave,
 )
 from opendv.service.workflows._source_docs import (
@@ -62,22 +54,27 @@ from opendv.service.workflows._source_docs import (
     get_document_pages,
     list_document_maps,
     list_tables_index,
-    locked_columns_for_source,
     preview_source_table,
     preview_table_by_id,
     resolve_local_source_path,
 )
-from opendv.service.workflows._source_docs import (
+from opendv.service.workflows._source_filters import (
     check_databricks_binding as _check_databricks_binding,
 )
-from opendv.service.workflows._source_docs import (
+from opendv.service.workflows._source_filters import (
+    detach_source_op,
+    persist_source_artifacts,
+    resolve_effective_selected_tables,
+)
+from opendv.service.workflows._source_filters import (
     profile_with_remediation as _profile_with_remediation,
 )
 from opendv.service.workflows._vault_proving import (
     ProvingSampleBatch,
-    delete_proving_sample_cache,
+    RuntimeProvingRowStore,
+    create_runtime_proving_row_store,
     profile_structured_with_proving,
-    sync_proving_sample_cache,
+    proving_checkpoints_dir,
 )
 from opendv.sources import (
     build_table_index_entries,
@@ -147,24 +144,6 @@ class DiscoverySourcesHelper:
             out.append(resolved)
         return out
 
-    def _persist_source_artifacts(
-        self,
-        project_id: str,
-        source_id: str,
-        proving_batch: ProvingSampleBatch | None,
-    ) -> None:
-        if proving_batch is not None:
-            sync_proving_sample_cache(self._runtime, proving_batch)
-            if proving_batch.catalog_description_bundle is not None:
-                with self._project.project_lock(project_id):
-                    save_catalog_descriptions_unlocked(
-                        self._project,
-                        project_id,
-                        source_id,
-                        proving_batch.catalog_description_bundle,
-                    )
-        invalidate_project_containment_cache(self._runtime, project_id)
-
     def inspect_source(self, req: SourceInspectReq) -> SourceProfile:
         """Inspect a candidate source before project attachment."""
         kind = as_source_kind(req.kind)
@@ -174,6 +153,9 @@ class DiscoverySourcesHelper:
                 error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
             )
         get_source_adapter(kind)
+        effective_selected = resolve_effective_selected_tables(
+            None, req.tables_manifest_path, self._workspace_root
+        )
         access_token: str | None = None
         if kind == "databricks_uc":
             uri, access_token = _check_databricks_binding(
@@ -188,6 +170,9 @@ class DiscoverySourcesHelper:
             uri,
             options=req.options,
             secret_refs=req.secret_refs,
+            selected_tables=effective_selected,
+            select_patterns=req.select_patterns,
+            exclude_patterns=req.exclude_patterns,
             access_token=access_token,
         )
 
@@ -223,38 +208,12 @@ class DiscoverySourcesHelper:
         resolved_sidecars = (
             self._resolve_sidecars(project_id, req.sidecar_paths) if req.sidecar_paths else []
         )
+        effective_selected = resolve_effective_selected_tables(
+            req.selected_tables, req.tables_manifest_path, self._workspace_root
+        )
+        row_store: RuntimeProvingRowStore | None = None
 
-        if kind == "databricks_uc":
-            adapter_spec = get_source_adapter(kind)
-            uri_str, access_token = _check_databricks_binding(
-                req.uri_or_filename,
-                req.options,
-                req.secret_refs,
-                self._secrets,
-                project_precedence=view.settings_snapshot.secret_precedence,
-            )
-            profile, proving_batch = profile_structured_with_proving(
-                self._secrets,
-                project_id,
-                source_id,
-                kind,
-                uri_str,
-                proving_sample_rows=proving_limit,
-                real_row_proving=real_row,
-                options=req.options,
-                secret_refs=req.secret_refs,
-                selected_tables=req.selected_tables,
-                profile_timeout_seconds=req.profile_timeout_seconds,
-                access_token=access_token,
-                sidecar_paths=resolved_sidecars,
-                include_catalog_comments=req.include_catalog_comments,
-            )
-            tables_index = build_table_index_entries(
-                profile.tables,
-                source_id,
-                containment_overlaps=profile.pk_containment_overlaps,
-            )
-        elif kind in DOC_SOURCE_KINDS:
+        if kind in DOC_SOURCE_KINDS:
             local_path = resolve_local_source_path(
                 req.uri_or_filename,
                 self._workspace_root,
@@ -279,18 +238,36 @@ class DiscoverySourcesHelper:
             )
         else:
             adapter_spec = get_source_adapter(kind)
-            local_path = resolve_local_source_path(
-                req.uri_or_filename,
-                self._workspace_root,
-                (self._sources_extra_root(project_id),),
-            )
-            if not local_path.is_file():
-                raise OpenDVError(
-                    f"Source file '{req.uri_or_filename}' does not exist.",
-                    error_code=ErrorCode.SOURCE_BINARY_ABSENT,
+            access_token: str | None = None
+            if kind == "databricks_uc":
+                uri_str, access_token = _check_databricks_binding(
+                    req.uri_or_filename,
+                    req.options,
+                    req.secret_refs,
+                    self._secrets,
+                    project_precedence=view.settings_snapshot.secret_precedence,
                 )
-            binary_sha256 = SourceBlob.from_path(local_path).binary_sha256
-            uri_str = str(local_path)
+            else:
+                local_path = resolve_local_source_path(
+                    req.uri_or_filename,
+                    self._workspace_root,
+                    (self._sources_extra_root(project_id),),
+                )
+                if not local_path.is_file():
+                    raise OpenDVError(
+                        f"Source file '{req.uri_or_filename}' does not exist.",
+                        error_code=ErrorCode.SOURCE_BINARY_ABSENT,
+                    )
+                binary_sha256 = SourceBlob.from_path(local_path).binary_sha256
+                uri_str = str(local_path)
+            if real_row:
+                row_store = create_runtime_proving_row_store(
+                    self._runtime,
+                    self._secrets,
+                    project_id,
+                    expected_limit=proving_limit,
+                    create_salt_if_missing=True,
+                )
             profile, proving_batch = profile_structured_with_proving(
                 self._secrets,
                 project_id,
@@ -301,10 +278,17 @@ class DiscoverySourcesHelper:
                 real_row_proving=real_row,
                 options=req.options,
                 secret_refs=req.secret_refs,
-                selected_tables=req.selected_tables,
+                selected_tables=effective_selected,
+                select_patterns=req.select_patterns,
+                exclude_patterns=req.exclude_patterns,
                 profile_timeout_seconds=req.profile_timeout_seconds,
+                access_token=access_token,
                 sidecar_paths=resolved_sidecars,
                 include_catalog_comments=req.include_catalog_comments,
+                proving_row_store=row_store,
+                checkpoint_dir=proving_checkpoints_dir(self._runtime, project_id)
+                if real_row
+                else None,
             )
             tables_index = build_table_index_entries(
                 profile.tables,
@@ -319,7 +303,7 @@ class DiscoverySourcesHelper:
             options=dict(req.options),
             secret_refs=list(req.secret_refs),
             uploaded_relpath=None,
-            selected_tables=req.selected_tables,
+            selected_tables=effective_selected,
             profile_timeout_seconds=req.profile_timeout_seconds,
         )
         summary = commit_source_mutation(
@@ -340,7 +324,14 @@ class DiscoverySourcesHelper:
             local_path=local_path,
             runtime_store=self._runtime,
         )
-        self._persist_source_artifacts(project_id, source_id, proving_batch)
+        persist_source_artifacts(
+            self._project,
+            self._runtime,
+            project_id,
+            source_id,
+            proving_batch,
+            proving_row_store=row_store,
+        )
         return summary
 
     def upload_source(
@@ -375,6 +366,7 @@ class DiscoverySourcesHelper:
         doc_map: DocumentMap | None = None
         tables_index: list[TableIndexEntry] = []
         proving_batch: ProvingSampleBatch | None = None
+        row_store: RuntimeProvingRowStore | None = None
         if resolved_kind in DOC_SOURCE_KINDS:
             with SourceBlob.from_bytes(content, filename_hint=safe_name) as blob:
                 doc_map, _ = self._parsing.build_document_map(
@@ -389,6 +381,14 @@ class DiscoverySourcesHelper:
             adapter_spec = get_source_adapter(resolved_kind)
             adapter_id = adapter_spec.adapter_id
             display_name = adapter_spec.display_name
+            if real_row:
+                row_store = create_runtime_proving_row_store(
+                    self._runtime,
+                    self._secrets,
+                    project_id,
+                    expected_limit=proving_limit,
+                    create_salt_if_missing=True,
+                )
             with tempfile.TemporaryDirectory() as tmpdir:
                 tmp_file = Path(tmpdir) / safe_name
                 tmp_file.write_bytes(content)
@@ -401,6 +401,7 @@ class DiscoverySourcesHelper:
                     proving_sample_rows=proving_limit,
                     real_row_proving=real_row,
                     include_catalog_comments=include_catalog_comments,
+                    proving_row_store=row_store,
                 )
             tables_index = build_table_index_entries(
                 profile.tables,
@@ -432,7 +433,14 @@ class DiscoverySourcesHelper:
             upload_bytes=(att_rev_id, safe_name, content),
             runtime_store=self._runtime,
         )
-        self._persist_source_artifacts(project_id, source_id, proving_batch)
+        persist_source_artifacts(
+            self._project,
+            self._runtime,
+            project_id,
+            source_id,
+            proving_batch,
+            proving_row_store=row_store,
+        )
         return summary
 
     def list_sources(self, project_id: str) -> list[SourceSummary]:
@@ -478,32 +486,13 @@ class DiscoverySourcesHelper:
             )
         ensure_no_live_leases(self._runtime, project_id)
         self._assert_no_active_source_ocr(project_id, source_id)
-        with self._project.project_lock(project_id):
-            ensure_no_live_leases(self._runtime, project_id)
-            self._assert_no_active_source_ocr(project_id, source_id)
-            view = self._project.get_project_view(project_id)
-            require_source_summary(view, source_id)
-            prof_env = get_active_artifact_or_none(
-                self._project, project_id, ArtifactKind.SOURCE_PROFILE, source_id
-            )
-            if prof_env is not None and prof_env.payload is not None:
-                profile = SourceProfile.model_validate(prof_env.payload)
-                locks = active_evolution_locks_for_project(self._project, project_id)
-                if locked_columns_for_source(locks, source_id, profile.tables):
-                    raise OpenDVError(
-                        f"Cannot detach source '{source_id}': tables are committed in the Vault.",
-                        error_code=ErrorCode.SOURCE_COMMITTED_IN_VAULT,
-                    )
-            self._project.commit_changeset(
-                ProjectChangeSet(
-                    project_id=project_id,
-                    required_lease_epoch=view.lease_fence_epoch,
-                    source_mutations=[SourceMutation(action="delete", source_id=source_id)],
-                )
-            )
-        delete_proving_sample_cache(self._runtime, project_id, source_id)
-        clear_catalog_descriptions(self._project, project_id, source_id)
-        invalidate_project_containment_cache(self._runtime, project_id)
+        detach_source_op(
+            self._project,
+            self._runtime,
+            project_id,
+            source_id,
+            pre_lock_guard=lambda: self._assert_no_active_source_ocr(project_id, source_id),
+        )
 
     @overload
     def list_tables_index(

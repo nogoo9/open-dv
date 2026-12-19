@@ -21,7 +21,11 @@ from opendv.models.diagnostics import (
 )
 from opendv.models.events import ExternalMcpReceipt, OcrPageReceipt
 from opendv.models.modeling_decisions import ProjectModelingDecision
-from opendv.models.modeling_preferences import ModelingPreferences, RemediationHint
+from opendv.models.modeling_preferences import (
+    ModelingPreferences,
+    ProvingRowStorePort,
+    RemediationHint,
+)
 from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import CegarPolicy
 from opendv.models.project import EvolutionLockSpec, OntologyWaiverSpec
@@ -46,6 +50,7 @@ class IRRuntimeProver(Protocol):
         target_key_digests_by_table: Mapping[str, Mapping[str, Sequence[int]]] | None = None,
         capped_digest_keys_by_table: Mapping[str, Sequence[str]] | None = None,
         proving_salt: bytes | str | None = None,
+        proving_row_store: ProvingRowStorePort | None = None,
     ) -> IRProverReport:
         """Execute runtime dynamic invariants and AST checks on CertifiedVaultIR."""
         ...

@@ -11,6 +11,10 @@ import type {
 	BipartiteCanvasNode,
 	BipartiteNodeKind,
 } from "./BipartiteGraphCanvas";
+import {
+	buildLodVaultCanvasGraph,
+	LOD_ENTITY_THRESHOLD,
+} from "./lodGraphBuilders";
 
 export type VaultFilterChip =
 	| "all"
@@ -91,6 +95,8 @@ export interface CanvasGraphResult {
 	edges: BipartiteCanvasEdge[];
 	isFiltered: boolean;
 	totalEntities: number;
+	lodApplied?: boolean;
+	lodCenter?: string | null;
 }
 
 export function buildOntologyCanvasGraph(
@@ -132,7 +138,12 @@ export function buildOntologyCanvasGraph(
 			if (r.source_concept_uri === seed) keep.add(r.target_concept_uri);
 			if (r.target_concept_uri === seed) keep.add(r.source_concept_uri);
 		}
-		visibleConcepts = visibleConcepts.filter((c) => keep.has(c.concept_uri));
+		visibleConcepts = visibleConcepts
+			.filter((c) => keep.has(c.concept_uri))
+			.slice(0, LOD_ENTITY_THRESHOLD);
+		isFiltered = true;
+	} else if (visibleConcepts.length > LOD_ENTITY_THRESHOLD) {
+		visibleConcepts = visibleConcepts.slice(0, LOD_ENTITY_THRESHOLD);
 		isFiltered = true;
 	}
 
@@ -161,6 +172,13 @@ export function buildOntologyCanvasGraph(
 			!keptUris.has(r.target_concept_uri)
 		) {
 			continue;
+		}
+		if (
+			nodes.length >= LOD_ENTITY_THRESHOLD &&
+			concepts.length > LOD_ENTITY_THRESHOLD
+		) {
+			isFiltered = true;
+			break;
 		}
 		const relNodeId = `r:${r.relationship_uri}`;
 		nodes.push({
@@ -234,6 +252,8 @@ export function buildVaultCanvasGraph(
 		chip?: VaultFilterChip;
 		collapseOver40?: boolean;
 		expandedParentIds?: Set<string>;
+		lodCenter?: string | null;
+		lodHops?: number;
 	} = {},
 ): CanvasGraphResult {
 	if (!ir) return { nodes: [], edges: [], isFiltered: false, totalEntities: 0 };
@@ -244,6 +264,7 @@ export function buildVaultCanvasGraph(
 	const links = ir.links ?? [];
 	const sats = ir.satellites ?? [];
 	const pits = ir.pit_bridges ?? [];
+	const bvs = ir.business_rule_sats ?? [];
 	const marts = ir.information_marts ?? [];
 
 	const totalEntities =
@@ -254,7 +275,17 @@ export function buildVaultCanvasGraph(
 		links.length +
 		sats.length +
 		pits.length +
+		bvs.length +
 		marts.length;
+
+	if (totalEntities > LOD_ENTITY_THRESHOLD) {
+		return buildLodVaultCanvasGraph(ir, {
+			chip: opts.chip,
+			lodCenter: opts.lodCenter,
+			lodHops: opts.lodHops,
+			totalEntities,
+		});
+	}
 
 	const chip = opts.chip ?? "all";
 	const waveSet = chip === "wave" ? getWaveIncludedSet(ir) : null;

@@ -26,6 +26,27 @@ OptionsJsonOpt = Annotated[
     str | None,
     typer.Option("--options-json", help="Connector options JSON object or file path."),
 ]
+SelectPatternOpt = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--select-pattern",
+        help="Repeatable case-insensitive fnmatch glob pattern selecting tables.",
+    ),
+]
+ExcludePatternOpt = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--exclude-pattern",
+        help="Repeatable case-insensitive fnmatch glob pattern excluding tables.",
+    ),
+]
+TablesManifestOpt = Annotated[
+    Path | None,
+    typer.Option(
+        "--tables-manifest",
+        help="Path to .txt or .json table manifest confined to OPENDV_WORKSPACE_ROOTS.",
+    ),
+]
 
 source_app = typer.Typer(
     name="source", help="Inspect, attach, manage, and detach sources.", no_args_is_help=True
@@ -59,6 +80,9 @@ def source_inspect(
     uri: UriOpt,
     options_json: OptionsJsonOpt = None,
     secret_ref: SecretRefsOpt = None,
+    select_pattern: SelectPatternOpt = None,
+    exclude_pattern: ExcludePatternOpt = None,
+    tables_manifest: TablesManifestOpt = None,
 ) -> None:
     """Preview tables and redaction profile for a candidate source."""
 
@@ -69,6 +93,9 @@ def source_inspect(
             uri_or_path=uri,
             options=coerce_option_dict(opts_raw, label="--options-json"),
             secret_refs=list(secret_ref or []),
+            select_patterns=list(select_pattern or ()),
+            exclude_patterns=list(exclude_pattern or ()),
+            tables_manifest_path=str(tables_manifest) if tables_manifest is not None else None,
         )
         return client.inspect_source(req)
 
@@ -90,6 +117,9 @@ def source_attach(
     selected_tables: Annotated[
         str | None, typer.Option("--selected-tables", help="Comma-separated table subset.")
     ] = None,
+    select_pattern: SelectPatternOpt = None,
+    exclude_pattern: ExcludePatternOpt = None,
+    tables_manifest: TablesManifestOpt = None,
     profile_timeout: Annotated[int, typer.Option("--profile-timeout")] = 30,
     options_json: OptionsJsonOpt = None,
     secret_ref: SecretRefsOpt = None,
@@ -119,6 +149,9 @@ def source_attach(
             options=coerce_option_dict(opts_raw, label="--options-json"),
             secret_refs=list(secret_ref or []),
             selected_tables=parse_csv_list(selected_tables),
+            select_patterns=list(select_pattern or ()),
+            exclude_patterns=list(exclude_pattern or ()),
+            tables_manifest_path=str(tables_manifest) if tables_manifest is not None else None,
             profile_timeout_seconds=profile_timeout,
             wave_id=wave,
             sidecar_paths=[str(p) for p in (sidecar or ())],
@@ -135,7 +168,16 @@ def source_reattach(
     project: ProjectOpt,
     source: Annotated[str, typer.Option("--source", help="Source identifier.")],
     uri: Annotated[str | None, typer.Option("--uri")] = None,
-    selected_tables: Annotated[str | None, typer.Option("--selected-tables")] = None,
+    selected_tables: Annotated[
+        str | None,
+        typer.Option(
+            "--selected-tables",
+            help="Comma-separated table subset (pass empty string '' to clear prior selection).",
+        ),
+    ] = None,
+    select_pattern: SelectPatternOpt = None,
+    exclude_pattern: ExcludePatternOpt = None,
+    tables_manifest: TablesManifestOpt = None,
     options_json: OptionsJsonOpt = None,
     secret_ref: SecretRefsOpt = None,
     wave: Annotated[str | None, typer.Option("--wave", help="Target OPEN wave identifier.")] = None,
@@ -144,6 +186,11 @@ def source_reattach(
 
     def _run(client: CliClient) -> Any:
         opts_raw = parse_json_arg(options_json, label="--options-json", expect_type=dict)
+        parsed_tables = (
+            []
+            if selected_tables is not None and not selected_tables.strip()
+            else parse_csv_list(selected_tables)
+        )
         req = SourceReattachReq(
             uri_or_filename=uri,
             options=(
@@ -152,7 +199,10 @@ def source_reattach(
                 else None
             ),
             secret_refs=list(secret_ref) if secret_ref is not None else None,
-            selected_tables=parse_csv_list(selected_tables),
+            selected_tables=parsed_tables,
+            select_patterns=list(select_pattern or ()),
+            exclude_patterns=list(exclude_pattern or ()),
+            tables_manifest_path=str(tables_manifest) if tables_manifest is not None else None,
             wave_id=wave,
         )
         return client.reattach_source(project, source, req)

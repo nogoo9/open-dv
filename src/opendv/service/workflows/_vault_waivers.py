@@ -35,7 +35,7 @@ from opendv.service.workflows._discovery_wave_ops import (
     resolve_wave_record,
 )
 from opendv.service.workflows._vault_decisions import load_effective_active_decisions
-from opendv.service.workflows._vault_helpers import load_verifier_inputs
+from opendv.service.workflows._vault_helpers import load_verifier_inputs_for_scaling
 from opendv.service.workflows._vault_provenance import (
     commit_wave_artifacts,
     compute_wave_input_provenance,
@@ -127,7 +127,7 @@ def verify_vault_for_wave(
         )
     eff_wave_id = target_wave.wave_id if target_wave is not None else wave_id
     _, ir_sha256, ir = _load_vault_ir_with_digest(project_service, project_id, wave_id=eff_wave_id)
-    _ont, _profs, _cls, _locks, _prior, _assump, ctx = load_verifier_inputs(
+    bundle = load_verifier_inputs_for_scaling(
         project_service,
         runtime_store,
         workspace_root,
@@ -139,9 +139,13 @@ def verify_vault_for_wave(
     active_decisions = load_effective_active_decisions(
         project_service, project_id, wave_id=eff_wave_id
     )
-    ctx = ctx.model_copy(update={"active_modeling_decisions": tuple(active_decisions)})
+    ctx = bundle.ctx.model_copy(update={"active_modeling_decisions": tuple(active_decisions)})
     report: VerifierReport = run_v1_to_v6_gates(
-        ir, ctx, prover=DuckDbProverAdapter(), include_v6b=True
+        ir,
+        ctx,
+        prover=DuckDbProverAdapter(),
+        include_v6b=True,
+        proving_row_store=bundle.proving_row_store,
     )
     attach_conflicting_decision_ids(
         report, ir, ontology=ctx.ontology, active_decisions=active_decisions

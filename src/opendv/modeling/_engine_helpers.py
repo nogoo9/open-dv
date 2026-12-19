@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from opendv.modeling._modeling_progress import OnLiveStateFn, stage_payload, sync_ctx_live_state
+from opendv.modeling._modeling_progress import OnLiveStateFn, stage_payload
+from opendv.modeling._progress_preview import sync_ctx_live_state
 from opendv.modeling.models import (
     CandidateState,
     DVModelingRequest,

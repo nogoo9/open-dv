@@ -1,4 +1,5 @@
 import type {
+	DeltaSynthesisPlan,
 	ModelingItemKind,
 	ModelingProgressPayload,
 	RunStreamEvent,
@@ -48,6 +49,8 @@ export interface ModelingProgressState {
 	turnsUsed?: number;
 	tokensUsed?: number;
 	decisionOverflowDropped?: number;
+	droppedDecisionIds?: string[];
+	deltaSynthesisPlan?: DeltaSynthesisPlan | null;
 	energyHistory?: number[];
 	recentItems?: string[];
 	overflowCount?: number;
@@ -191,6 +194,15 @@ function reduceModelingTelemetry(
 				? payload.decision_overflow_dropped
 				: 0,
 		),
+		droppedDecisionIds: Array.isArray(payload.dropped_decision_ids)
+			? payload.dropped_decision_ids.filter(
+					(id): id is string => typeof id === "string",
+				)
+			: (base?.droppedDecisionIds ?? []),
+		deltaSynthesisPlan:
+			payload.delta_synthesis_plan !== undefined
+				? payload.delta_synthesis_plan
+				: (base?.deltaSynthesisPlan ?? null),
 		energyHistory: appendEnergyHistory(
 			base?.energyHistory ?? [],
 			payloadEnergy,

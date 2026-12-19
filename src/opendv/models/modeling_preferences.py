@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, Protocol, runtime_checkable
 
 from pydantic import Field
 
@@ -284,6 +285,41 @@ class ProvingSampleCacheFile(StrictModel):
     )
 
 
+@runtime_checkable
+class ProvingRowStorePort(Protocol):
+    """Layer-1 port for lazily writing, iterating, and batch-loading cached proving rows."""
+
+    def write_table_rows(self, table_id: str, sample: CachedTableSample) -> None: ...
+
+    def iter_table_rows(self, table_id: str) -> Iterator[Mapping[str, Any]]: ...
+
+    def load_tables_for_batch(
+        self, table_ids: Sequence[str]
+    ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, bool], str | None]: ...
+
+
+class PartitioningDiagnostics(StrictModel):
+    """Deterministic Stage-1 graph partitioning metrics for super-node & IDF clustering."""
+
+    total_tables: int = Field(ge=0, description="Total physical tables partitioned.")
+    extracted_supernode_tables: list[str] = Field(
+        default_factory=list,
+        description="Table IDs extracted as high-in-degree or registry anchor super-nodes.",
+    )
+    anchor_hub_count: int = Field(
+        default=0, ge=0, description="Number of anchor hub clusters emitted."
+    )
+    leaf_cluster_count: int = Field(
+        default=0, ge=0, description="Number of non-anchor leaf clusters emitted."
+    )
+    dropped_dense_columns: int = Field(
+        default=0, ge=0, description="Count of dense/technical columns pruned prior to MinHash."
+    )
+    idf_edges_used: int = Field(
+        default=0, ge=0, description="Count of IDF-weighted query/containment edges applied."
+    )
+
+
 class TableCluster(StrictModel):
     """Deterministic cluster of related source tables for shard and discovery grouping."""
 
@@ -291,6 +327,10 @@ class TableCluster(StrictModel):
     table_ids: list[str] = Field(
         default_factory=list,
         description="Member table_id values assigned to this cluster.",
+    )
+    is_anchor_hub: bool = Field(
+        default=False,
+        description="True when this cluster represents an extracted anchor/super-node Hub.",
     )
 
 
@@ -301,6 +341,9 @@ class TableClusterResult:
     clusters: list[list[str]]
     table_to_cluster: dict[str, str]
     shard_groups: dict[str, str]
+    anchor_hub_tables: frozenset[str] = frozenset()
+    anchor_hub_clusters: frozenset[str] = frozenset()
+    diagnostics: PartitioningDiagnostics | None = None
 
 
 __all__ = [
@@ -314,7 +357,9 @@ __all__ = [
     "ModelingPreferences",
     "ModelingStatus",
     "NextActionEnum",
+    "PartitioningDiagnostics",
     "PkContainmentOverlap",
+    "ProvingRowStorePort",
     "ProvingSampleCacheFile",
     "RealDataCheckStatus",
     "RealDataRuleResult",

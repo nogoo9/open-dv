@@ -97,6 +97,9 @@ def vault_preview(
     focus_entity: Annotated[
         str | None, typer.Option("--focus-entity", help="Focus entity name for lineage slice.")
     ] = None,
+    max_inline_bytes: Annotated[
+        int, typer.Option("--max-inline-bytes", help="Max inline JSON payload bytes.")
+    ] = 262_144,
 ) -> None:
     """Inspect read-only live draft preview for an active or paused Step 6 run."""
 
@@ -118,6 +121,7 @@ def vault_preview(
             limit=limit,
             offset=offset,
             focus_entity=focus_entity,
+            max_inline_bytes=max_inline_bytes,
         )
 
     run_cli_action(ctx, _run, plain_formatter=_fmt_vault_preview)

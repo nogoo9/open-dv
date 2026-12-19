@@ -577,8 +577,16 @@ class OpenDVService(
     def get_guided_view(self, project_id: str, run_id: str | None = None) -> GuidedRunView:
         return self.vault.get_guided_view(project_id, run_id=run_id)
 
-    def get_vault_ir(self, project_id: str, *, wave_id: str | None = None) -> CertifiedVaultIR:
-        return self.vault.get_vault_ir(project_id, wave_id=wave_id)
+    def get_vault_ir(
+        self,
+        project_id: str,
+        *,
+        wave_id: str | None = None,
+        max_inline_bytes: int | None = None,
+    ) -> CertifiedVaultIR:
+        return self.vault.get_vault_ir(
+            project_id, wave_id=wave_id, max_inline_bytes=max_inline_bytes
+        )
 
     def verify_vault(self, project_id: str, *, wave_id: str | None = None) -> VaultVerifyResp:
         return self.vault.verify_vault(project_id, wave_id=wave_id)

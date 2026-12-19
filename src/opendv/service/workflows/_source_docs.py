@@ -11,12 +11,11 @@ from opendv.models.document_ir import (
     DOC_SOURCE_KINDS as DOC_SOURCE_KINDS,
 )
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.project import EvolutionLockSpec, SecretPrecedence
+from opendv.models.project import EvolutionLockSpec
 from opendv.models.project_spi import ArtifactKind
 from opendv.models.sources import (
     ConnectorConfigPayload,
     SourceKind,
-    SourceProfile,
     TableIndexEntry,
     TablePreviewPage,
     TableProfile,
@@ -56,9 +55,6 @@ from opendv.service.workflows._visibility_freshness import build_page_meta, vali
 from opendv.sources import (
     build_table_index_entries,
     cluster_tables,
-    profile_source,
-    validate_databricks_host,
-    validate_databricks_options,
 )
 from opendv.sources import preview_table as run_table_preview
 
@@ -423,66 +419,3 @@ def preview_table_by_id(
         project_service, secret_store, workspace_root, project_id, resolved_source_id,
         table_id, offset=offset, limit=limit, wave_id=wave_id,
     )
-
-
-def check_databricks_binding(
-    uri_or_path: str, options: dict[str, str | int | bool], secret_refs: list[str],
-    secret_store: KeyringSecretStore, *, project_precedence: SecretPrecedence | None = None,
-) -> tuple[str, str]:
-    """Validate Databricks connector options, host, and resolve required token secret."""
-    if "host" in options and not isinstance(options["host"], str):
-        raise OpenDVError(
-            "Databricks connector option 'host' must be a string.",
-            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-        )
-    try:
-        validate_databricks_options(options, secret_refs, require_secret_ref=True)
-    except OpenDVError as exc:
-        if exc.error_code == ErrorCode.NEEDS_LOCAL_SECRET_BINDING and exc.remediation is None:
-            raise OpenDVError(
-                exc.detail, error_code=exc.error_code,
-                remediation=build_remediation(
-                    ErrorCode.NEEDS_LOCAL_SECRET_BINDING, missing_secrets=secret_refs
-                ),
-            ) from exc
-        raise
-    raw_opt_host = options.get("host")
-    opt_host = raw_opt_host.strip() if isinstance(raw_opt_host, str) else ""
-    uri_stripped = uri_or_path.strip()
-    eff_host = opt_host or uri_stripped
-    validate_databricks_host(eff_host, resolve_dns=True)
-    if opt_host and uri_stripped and uri_stripped != opt_host:
-        validate_databricks_host(uri_stripped, resolve_dns=True)
-    missing: list[str] = []
-    tokens: list[str] = []
-    for ref in secret_refs:
-        val = secret_store.get_secret(ref, project_precedence=project_precedence)
-        if val is None:
-            missing.append(ref)
-        else:
-            tokens.append(val)
-    if missing:
-        raise OpenDVError(
-            f"Missing required local secret binding(s): {', '.join(missing)}",
-            error_code=ErrorCode.NEEDS_LOCAL_SECRET_BINDING,
-            remediation=build_remediation(
-                ErrorCode.NEEDS_LOCAL_SECRET_BINDING, missing_secrets=missing
-            ),
-        )
-    return eff_host, tokens[0]
-
-
-def profile_with_remediation(
-    source_id: str, kind: SourceKind, uri: str, *, options: dict[str, str | int | bool],
-    secret_refs: list[str], selected_tables: list[str] | None = None,
-    profile_timeout_seconds: int = 30, access_token: str | None = None,
-) -> SourceProfile:
-    """Profile structured source and enrich missing-driver errors with remediation."""
-    try:
-        return profile_source(
-            source_id, kind, uri, options=options, secret_refs=secret_refs,
-            selected_tables=selected_tables, profile_timeout_seconds=profile_timeout_seconds,
-            access_token=access_token,
-        )
-    except OpenDVError as exc:
-        raise attach_driver_remediation(exc) from exc

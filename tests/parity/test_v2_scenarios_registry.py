@@ -184,7 +184,14 @@ def _unmapped_exclusions_for_ops(
         op = raw_op.model_dump(mode="json") if hasattr(raw_op, "model_dump") else dict(raw_op)
         for tb in op.get("table_bindings") or ():
             bound.add((str(tb["table_id"]), str(tb["col_name"])))
-    acc = svc.get_ontology_accountability(project_id)
+    all_entries = []
+    offset = 0
+    while True:
+        acc = svc.get_ontology_accountability(project_id, limit=200, offset=offset)
+        all_entries.extend(acc.entries)
+        if not acc.page.has_more or not acc.entries:
+            break
+        offset += len(acc.entries)
     return [
         ColumnExclusionSpec(
             source_id=entry.source_id,
@@ -194,7 +201,7 @@ def _unmapped_exclusions_for_ops(
             rationale="Excluded non-scenario column for isolated scenario verification.",
             confirmed_by="human",
         )
-        for entry in acc.entries
+        for entry in all_entries
         if entry.state not in ("MAPPED", "CONFIRMED_EXCLUSION")
         and (entry.table_id, entry.col_name) not in bound
     ]

@@ -30,7 +30,7 @@ _Rows = Mapping[str, Sequence[Mapping[str, Any]]] | None
 
 
 def open_duckdb_conn(
-    *, memory_limit: str = "512MB", threads: int = 2
+    *, memory_limit: str = "1GB", threads: int = 2
 ) -> duckdb.DuckDBPyConnection:
     """Open an isolated, configuration-locked :memory: DuckDB connection."""
     return duckdb.connect(

@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
-import asyncio
 import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal
 
-from pydantic import ValidationError
-
 from opendv.modeling._interrupt_policy import (
     deduplicate_clarifications,
-    select_decisions_for_shard,
+    select_decisions_for_shard_with_dropped,
 )
 from opendv.modeling._modeling_progress import emit_modeling_progress
+from opendv.modeling._sharding_exec import (
+    _MAX_PROJ_OUT,
+    collect_props,
+    preserve_post_merge_draft,
+    run_shard_batch,
+    run_turn_retry,
+)
 from opendv.modeling._sharding_helpers import (
     _est_tok,
     _fallback_groups,
@@ -27,7 +31,7 @@ from opendv.modeling.ports import (
     ModelingHarnessPort,
     ModelingPackLoader,
     ModelingTurnRequest,
-    ModelingTurnResult,
+    ShardSynthesisCachePort,
     resolve_model_for_agent,
 )
 from opendv.modeling.prompts import _load_pack_text, build_ship_vault_prompt
@@ -35,21 +39,20 @@ from opendv.modeling.token_utils import (
     DEFAULT_CONTEXT_SOFT_CEILING_TOKENS,
     count_tokens,
 )
-from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.conformance import MountedEntityContractSpec
 from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.modeling_preferences import ModelingPreferences, RemediationHint, TableCluster
 from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import CegarPolicy, HarnessBudget
 from opendv.models.project import EvolutionLockSpec, HorizonAssumptionSpec, OntologyProposalSpec
 from opendv.models.sources import SourceProfile, TableProfile
-from opendv.models.vault_ir import DraftBridgeSpec, DraftHubSpec, DraftShardIR, DraftVaultIR
+from opendv.models.vault_ir import DraftShardIR, DraftVaultIR, hub_canonical_bk_cols
 from opendv.models.wire_dtos_discovery import HoldAnswersReq
 from opendv.models.wire_dtos_vault import HorizonCriticVerdict, SemanticCriticVerdict
 from opendv.verifier.l1_codemods import inject_unresolved_triage, merge_draft_shards
 from opendv.verifier.ports import VerifierReport
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
-_MAX_PROJ_OUT = 6_500
 
 
 def preallocate_canonical_hubs(ontology: GraphAOntology) -> list[str]:
@@ -137,99 +140,6 @@ def scale_shard_budget(
     })
 
 
-def preserve_post_merge_draft(
-    merged: DraftVaultIR, *, prior_draft_ir: DraftVaultIR | None = None,
-    frozen_shared_hubs: Mapping[str, Sequence[str]] | None = None,
-) -> DraftVaultIR:
-    """Preserve multi-shard Bridges, Hub survivorship priority, and frozen Hub key order."""
-    if prior_draft_ir is None and not frozen_shared_hubs:
-        return merged
-    hnames = {h.hub_name for h in merged.hubs}
-    lnames = {k.link_name for k in merged.links}
-    hubs: list[DraftHubSpec] = list(merged.hubs)
-    if prior_draft_ir is not None:
-        pmap = {h.hub_name: h for h in prior_draft_ir.hubs}
-        hubs = [
-            h.model_copy(update={"survivorship_priority": list(dict.fromkeys(
-                [*pmap[h.hub_name].survivorship_priority, *h.survivorship_priority]
-            ))})
-            if h.hub_name in pmap and pmap[h.hub_name].survivorship_priority else h
-            for h in hubs
-        ]
-    if frozen_shared_hubs:
-        reord: list[DraftHubSpec] = []
-        for h in hubs:
-            fc = list(frozen_shared_hubs.get(h.hub_name, ()))
-            if fc and h.business_keys:
-                oi = {c: i for i, c in enumerate(fc)}
-                bks = sorted(h.business_keys,
-                             key=lambda b: (oi.get(b.col_name, 999), b.table_id, b.col_name))
-                h = h.model_copy(update={"business_keys": bks})
-            reord.append(h)
-        hubs = reord
-
-    bridges: list[DraftBridgeSpec] = list(merged.bridges)
-    if prior_draft_ir is not None and prior_draft_ir.bridges:
-        seen = {b.bridge_name for b in bridges}
-        bridges.extend(
-            b for b in prior_draft_ir.bridges
-            if b.bridge_name not in seen and b.root_hub in hnames
-            and all(hop.link_name in lnames for hop in b.hops)
-        )
-    return merged.model_copy(update={"hubs": hubs, "bridges": bridges})
-
-
-async def _run_turn_retry[T: (DraftShardIR, DraftVaultIR)](
-    *, harness: ModelingHarnessPort, req: ModelingTurnRequest,
-    schema: type[T], sink: ModelingEventSink | None, max_retries: int = 2,
-) -> tuple[T, ModelingTurnResult, int]:
-    active = req
-    effective_retries = min(max_retries, max(0, req.budget.max_turns - 1))
-    for n in range(effective_retries + 1):
-        try:
-            raw = await harness.run_turn(active, event_sink=sink)
-            res = (
-                raw if isinstance(raw, ModelingTurnResult)
-                else ModelingTurnResult.model_validate(raw)
-            )
-            out = (res.structured_output if isinstance(res.structured_output, schema)
-                   else schema.model_validate(res.structured_output))
-            return out, res, n
-        except OpenDVError as exc:
-            if n >= effective_retries or exc.error_code != ErrorCode.AGENT_EXECUTION_FAILED:
-                raise
-            err = str(exc)
-        except (ValidationError, ValueError) as exc:
-            if n >= effective_retries:
-                raise OpenDVError(
-                    f"Structured output validation failed for {schema.__name__}: {exc}",
-                    error_code=ErrorCode.AGENT_EXECUTION_FAILED, run_id=req.run_id,
-                ) from exc
-            err = str(exc)
-        active = req.model_copy(update={
-            "prompt": f"{req.prompt}\n\nINVALID OUTPUT RETRY:\n{err[:240]}\n"
-                      "Return ONLY one valid compact JSON object."
-        })
-    raise OpenDVError(f"Exceeded {effective_retries} retries.",
-                      error_code=ErrorCode.AGENT_EXECUTION_FAILED, run_id=req.run_id)
-
-
-def _collect_props(res: ModelingTurnResult, wave_number: int) -> list[OntologyProposalSpec]:
-    out: list[OntologyProposalSpec] = []
-    for ev in res.tool_events:
-        raw = ev.get("ontology_proposals")
-        if not isinstance(raw, list):
-            continue
-        for idx, item in enumerate(raw):
-            if isinstance(item, OntologyProposalSpec):
-                out.append(item.model_copy(update={"status": "PENDING_STEWARD"}))
-            elif isinstance(item, dict):
-                merged = {"wave_number": wave_number, "status": "PENDING_STEWARD", **item}
-                merged.setdefault("proposal_id", f"prop-w{wave_number}-{idx + 1}")
-                out.append(OntologyProposalSpec.model_validate(merged))
-    return out
-
-
 async def run_ship_vault_synthesis(
     *, run_id: str, project_id: str, wave_number: int, attempt: int,
     ontology: GraphAOntology, profiles: Sequence[SourceProfile],
@@ -257,8 +167,13 @@ async def run_ship_vault_synthesis(
     active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
     answered_dedup_keys: Sequence[str] = (),
     telemetry: dict[str, Any] | None = None,
+    shard_cache: ShardSynthesisCachePort | None = None,
+    full_rebuild: bool = False,
+    anchor_hub_clusters: frozenset[str] = frozenset(),
+    mounted_contracts: Sequence[MountedEntityContractSpec] = (),
+    has_zone3_consumer: bool = False,
 ) -> tuple[DraftVaultIR, list[OntologyProposalSpec], int, int, Literal["reported", "estimated"]]:
-    """Execute @ship-vault in single-turn or parallel sharded mode with triage preservation."""
+    """Execute @ship-vault in single-turn or anchor-first parallel sharded Stage-3A mode."""
     sys_inst = _load_pack_text("ship-vault", pack_loader)
     pre_hubs = preallocate_canonical_hubs(ontology)
     resolved = resolve_model_for_agent(
@@ -267,26 +182,54 @@ async def run_ship_vault_synthesis(
     )
     ship_ovr = resolved.model_id if resolved.source != "default" else None
     batches = resolve_cluster_assignments(profiles, clusters, preallocated_hubs=pre_hubs)
+    if not batches and (mounted_contracts or has_zone3_consumer):
+        if telemetry is not None:
+            telemetry["sharded"] = False
+            telemetry["stage3a_skipped_zero_tables"] = True
+        return (
+            DraftVaultIR(
+                project_id=project_id,
+                ontology_version=ontology.ontology_version,
+                wave_number=wave_number,
+                mounted_contracts=list(mounted_contracts),
+            ),
+            [],
+            0,
+            0,
+            "reported",
+        )
     total_tables = sum(len(p.tables) for p in profiles)
     total_cols = sum(len(t.columns) for p in profiles for t in p.tables)
     overflow_dropped_max = 0
+    dropped_ids_seen: dict[str, None] = {}
+    eff_frozen_hubs: dict[str, list[str]] = {
+        k: list(v) for k, v in (frozen_shared_hubs or {}).items()
+    }
+    anchor_ids = set(anchor_hub_clusters) | {
+        c.cluster_id for c in clusters if isinstance(c, TableCluster) and c.is_anchor_hub
+    }
 
-    def _prompt(cid: str | None = None, ctbls: Sequence[TableProfile] = ()) -> str:
+    def _prompt(
+        cid: str | None = None,
+        ctbls: Sequence[TableProfile] = (),
+        active_frozen: Mapping[str, Sequence[str]] | None = None,
+    ) -> str:
         nonlocal overflow_dropped_max
-        sel_decs, _used_tok, dropped = select_decisions_for_shard(
-            active_modeling_decisions,
-            profiles=profiles,
-            ontology=ontology,
-            preallocated_hubs=pre_hubs,
-            cluster_tables=ctbls,
-            prior_draft_ir=prior_draft_ir,
+        sel_decs, _used_tok, dropped, dropped_ids = select_decisions_for_shard_with_dropped(
+            active_modeling_decisions, profiles=profiles, ontology=ontology,
+            preallocated_hubs=pre_hubs, cluster_tables=ctbls, prior_draft_ir=prior_draft_ir,
         )
+        for did in dropped_ids:
+            dropped_ids_seen[did] = None
         if dropped > overflow_dropped_max:
             overflow_dropped_max = dropped
-        if telemetry is not None and dropped > 0:
-            telemetry["decision_overflow_dropped"] = max(
-                int(telemetry.get("decision_overflow_dropped", 0)), dropped
-            )
+        if telemetry is not None:
+            if dropped > 0:
+                telemetry["decision_overflow_dropped"] = max(
+                    int(telemetry.get("decision_overflow_dropped", 0)), dropped
+                )
+            if dropped_ids_seen:
+                telemetry["dropped_decision_ids"] = list(dropped_ids_seen)
         return build_ship_vault_prompt(
             project_id=project_id, wave_number=wave_number, ontology=ontology,
             profiles=profiles, locks=locks, prior_report=prior_report, hints=hints,
@@ -296,8 +239,10 @@ async def run_ship_vault_synthesis(
             business_context_hints=business_context_hints, guide_markdown=guide_markdown,
             pack_loader=pack_loader, remediation_hints=remediation_hints,
             horizon_assumptions=horizon_assumptions, prior_v8_verdict=prior_v8_verdict,
-            prior_draft_ir=prior_draft_ir, frozen_shared_hubs=frozen_shared_hubs,
+            prior_draft_ir=prior_draft_ir,
+            frozen_shared_hubs=active_frozen or eff_frozen_hubs or None,
             active_modeling_decisions=sel_decs, answered_dedup_keys=answered_dedup_keys,
+            mounted_contracts=mounted_contracts,
         )
 
     def _req(
@@ -321,77 +266,94 @@ async def run_ship_vault_synthesis(
         full_prompt = _prompt()
         if count_tokens(full_prompt) > DEFAULT_CONTEXT_SOFT_CEILING_TOKENS and batches:
             should_shard = True
+    if telemetry is not None:
+        telemetry["sharded"] = bool(should_shard and batches)
 
     if should_shard and batches:
         ct_map = {cid: [t.table_id for t in c_tbls] for cid, c_tbls in batches}
+        b_neighbors = compute_boundary_neighbors_by_shard(profiles, ct_map)
         total_shards = len(batches)
-        done_shards = 0
-        shard_turns_acc = 0
-        shard_tokens_acc = 0
+        done_ref, turns_ref, tokens_ref = [0], [0], [0]
         recent_shards: list[str] = []
 
-        def _make_done_cb(
-            cid: str,
-        ) -> Callable[[asyncio.Task[tuple[DraftShardIR, ModelingTurnResult, int]]], None]:
-            def _on_done(
-                task: asyncio.Task[tuple[DraftShardIR, ModelingTurnResult, int]],
-            ) -> None:
-                nonlocal done_shards, shard_turns_acc, shard_tokens_acc
-                if task.cancelled() or task.exception() is not None:
-                    return
-                _draft_s, res_s, failed_s = task.result()
-                done_shards += 1
-                shard_turns_acc += res_s.turns_used + failed_s
-                shard_tokens_acc += res_s.total_tokens
-                recent_shards.append(cid)
-                if on_shard_complete is not None:
-                    on_shard_complete(done_shards, total_shards, cid)
-                emit_modeling_progress(
-                    event_sink,
-                    run_id,
-                    seq_ref=seq_ref,
-                    sanitize_text=sanitize_text,
-                    phase="synthesis",
-                    stage_id="S6-02",
-                    stage=(
-                        f"Synthesizing Data Vault candidate "
-                        f"(Attempt {attempt}, Shard {done_shards}/{total_shards})"
-                    ),
-                    attempt=attempt,
-                    max_attempts=max_attempts,
-                    item_kind="shard",
-                    item_label=cid,
-                    completed=done_shards,
-                    total=total_shards,
-                    recent_items=recent_shards[-50:],
-                    turns_used=turns_offset + shard_turns_acc,
-                    tokens_used=tokens_offset + shard_tokens_acc,
-                    decision_overflow_dropped=overflow_dropped_max,
-                )
+        anchor_batches = [
+            b for b in batches if b[0] in anchor_ids or b[0].split("__part", 1)[0] in anchor_ids
+        ]
+        leaf_batches = [
+            b
+            for b in batches
+            if b[0] not in anchor_ids and b[0].split("__part", 1)[0] not in anchor_ids
+        ]
 
-            return _on_done
-
-        tasks: list[asyncio.Task[tuple[DraftShardIR, ModelingTurnResult, int]]] = []
-        for cid, c_tbls in batches:
-            task = asyncio.create_task(
-                _run_turn_retry(
-                    harness=harness,
-                    req=_req(
-                        _prompt(cid, c_tbls),
+        def _build_items(
+            sub: Sequence[tuple[str, list[TableProfile]]],
+            active_frozen: Mapping[str, Sequence[str]] | None,
+        ) -> list[tuple[str, ModelingTurnRequest]]:
+            return [
+                (
+                    cid,
+                    _req(
+                        _prompt(cid, c_tbls, active_frozen),
                         DraftShardIR,
                         scale_shard_budget(budget, c_tbls, num_shards=total_shards),
                         cid,
                         sum(len(t.columns) for t in c_tbls),
                     ),
-                    schema=DraftShardIR,
-                    sink=event_sink,
                 )
+                for cid, c_tbls in sub
+            ]
+
+        batch_kw: dict[str, Any] = {
+            "harness": harness, "event_sink": event_sink, "project_id": project_id,
+            "run_id": run_id, "model_id": resolved.model_id,
+            "ontology_version": ontology.ontology_version, "wave_number": wave_number,
+            "attempt": attempt, "max_attempts": max_attempts, "total_shards": total_shards,
+            "done_ref": done_ref, "turns_ref": turns_ref, "tokens_ref": tokens_ref,
+            "recent_shards": recent_shards, "shard_cache": shard_cache,
+            "full_rebuild": full_rebuild, "mounted_contracts": mounted_contracts,
+            "on_shard_complete": on_shard_complete, "sanitize_text": sanitize_text,
+            "seq_ref": seq_ref, "turns_offset": turns_offset, "tokens_offset": tokens_offset,
+            "telemetry": telemetry,
+        }
+        outs = []
+        if anchor_batches:
+            anchor_chunks = [
+                anchor_batches[i : i + 40] for i in range(0, len(anchor_batches), 40)
+            ]
+            for anchor_chunk in anchor_chunks:
+                anchor_items = _build_items(anchor_chunk, eff_frozen_hubs or None)
+                anchor_outs = await run_shard_batch(
+                    items=anchor_items,
+                    frozen_shared_hubs=eff_frozen_hubs or None,
+                    overflow_dropped_max=overflow_dropped_max,
+                    **batch_kw,
+                )
+                outs.extend(anchor_outs)
+                anchor_merged = merge_draft_shards(
+                    [o[0] for o in anchor_outs], project_id=project_id,
+                    ontology_version=ontology.ontology_version, wave_number=wave_number,
+                    cluster_tables_by_id=ct_map, boundary_neighbors_by_shard=b_neighbors,
+                )
+                for hub in anchor_merged.hubs:
+                    canon_bks = hub_canonical_bk_cols(hub)
+                    if canon_bks:
+                        eff_frozen_hubs.setdefault(hub.hub_name, canon_bks)
+            if telemetry is not None:
+                telemetry["anchor_hub_shards_synthesized"] = len(anchor_batches)
+                telemetry["anchor_hub_batch_count"] = len(anchor_chunks)
+                telemetry["frozen_anchor_hubs"] = sorted(eff_frozen_hubs)
+
+        if leaf_batches:
+            leaf_items = _build_items(leaf_batches, eff_frozen_hubs or None)
+            leaf_outs = await run_shard_batch(
+                items=leaf_items,
+                frozen_shared_hubs=eff_frozen_hubs or None,
+                overflow_dropped_max=overflow_dropped_max,
+                **batch_kw,
             )
-            task.add_done_callback(_make_done_cb(cid))
-            tasks.append(task)
-        outs = await asyncio.gather(*tasks)
+            outs.extend(leaf_outs)
+
         raw_shards = [o[0] for o in outs]
-        b_neighbors = compute_boundary_neighbors_by_shard(profiles, ct_map)
         merged = merge_draft_shards(
             raw_shards, project_id=project_id,
             ontology_version=ontology.ontology_version, wave_number=wave_number,
@@ -404,7 +366,7 @@ async def run_ship_vault_synthesis(
         )
         merged = preserve_post_merge_draft(
             inject_unresolved_triage(merged, profiles),
-            prior_draft_ir=prior_draft_ir, frozen_shared_hubs=frozen_shared_hubs,
+            prior_draft_ir=prior_draft_ir, frozen_shared_hubs=eff_frozen_hubs or None,
         )
         if merged.pending_clarifications:
             merged = merged.model_copy(
@@ -417,50 +379,36 @@ async def run_ship_vault_synthesis(
                     )
                 }
             )
-        props = [p for o in outs for p in _collect_props(o[1], wave_number)]
+        props = [p for o in outs for p in collect_props(o[1], wave_number)]
         src: Literal["reported", "estimated"] = (
             "reported" if any(o[1].token_count_source == "reported" for o in outs) else "estimated"
         )
         shard_turns = sum(o[1].turns_used + o[2] for o in outs)
         return merged, props, shard_turns, sum(o[1].total_tokens for o in outs), src
 
-    draft, res, failed = await _run_turn_retry(
+    draft, res, failed = await run_turn_retry(
         harness=harness, req=_req(full_prompt or _prompt(), DraftVaultIR, budget),
         schema=DraftVaultIR, sink=event_sink,
     )
     emit_modeling_progress(
-        event_sink,
-        run_id,
-        seq_ref=seq_ref,
-        sanitize_text=sanitize_text,
-        phase="synthesis",
-        stage_id="S6-02",
-        attempt=attempt,
-        max_attempts=max_attempts,
-        item_kind="attempt",
-        item_label=f"Attempt {attempt} synthesis",
-        completed=1,
-        total=1,
-        hub_count=len(draft.hubs),
-        link_count=len(draft.links),
-        sat_count=len(draft.satellites),
+        event_sink, run_id, seq_ref=seq_ref, sanitize_text=sanitize_text,
+        phase="synthesis", stage_id="S6-02", attempt=attempt, max_attempts=max_attempts,
+        item_kind="attempt", item_label=f"Attempt {attempt} synthesis", completed=1, total=1,
+        hub_count=len(draft.hubs), link_count=len(draft.links), sat_count=len(draft.satellites),
         turns_used=turns_offset + res.turns_used + failed,
         tokens_used=tokens_offset + res.total_tokens,
         decision_overflow_dropped=overflow_dropped_max,
+        dropped_decision_ids=list(dropped_ids_seen),
     )
     draft = preserve_post_merge_draft(
         inject_unresolved_triage(draft, profiles),
-        prior_draft_ir=prior_draft_ir, frozen_shared_hubs=frozen_shared_hubs,
+        prior_draft_ir=prior_draft_ir, frozen_shared_hubs=eff_frozen_hubs or None,
     )
     tok_src: Literal["reported", "estimated"] = (
         "reported" if res.token_count_source == "reported" else "estimated"
     )
     return (
-        draft,
-        _collect_props(res, wave_number),
-        res.turns_used + failed,
-        res.total_tokens,
-        tok_src,
+        draft, collect_props(res, wave_number), res.turns_used + failed, res.total_tokens, tok_src,
     )
 
 

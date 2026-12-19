@@ -33,7 +33,12 @@ from opendv.service.workflows._discovery_wave_ops import (
 )
 from opendv.service.workflows._run_adapters import validate_project_id_or_error
 from opendv.service.workflows._staged_merge import active_payloads
-from opendv.service.workflows._visibility_freshness import compute_freshness_envelope
+from opendv.service.workflows._visibility_freshness import (
+    build_page_meta,
+    compute_freshness_envelope,
+    enforce_max_inline_bytes,
+    validate_page_bounds,
+)
 from opendv.verifier._ontology_accountability import (
     ColumnAccountabilityResult,
     detect_suggested_system_exclusions,
@@ -71,7 +76,15 @@ def _apply_staged_accountability_overlay(
     acc: ColumnAccountabilityResult,
     active_cands: Sequence[StagedCandidateSpec],
     freshness: FreshnessEnvelope,
+    *,
+    table_id: str | None = None,
+    status: str | None = None,
+    search: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+    max_inline_bytes: int | None = None,
 ) -> ColumnAccountabilityResp:
+    eff_limit, eff_offset = validate_page_bounds(limit, offset)
     tentative_by_pair: dict[tuple[str, str], StagedCandidateSpec] = {}
     staged_cids_by_pair: dict[tuple[str, str], list[str]] = {}
 
@@ -148,7 +161,32 @@ def _apply_staged_accountability_overlay(
     commit_allowed = (
         staged_unaccepted == 0 and needs_confirmation == 0 and suggested == 0 and unmapped == 0
     )
-    return ColumnAccountabilityResp(
+    facets: dict[str, dict[str, int]] = {"state": {}, "source_id": {}}
+    tid_clean = (table_id or "").strip().lower()
+    st_clean = (status or "").strip().upper()
+    q_clean = (search or "").strip().lower()
+    filtered: list[ColumnAccountabilityEntry] = []
+    for e in final_entries:
+        facets["state"][e.state] = facets["state"].get(e.state, 0) + 1
+        facets["source_id"][e.source_id] = facets["source_id"].get(e.source_id, 0) + 1
+        if tid_clean and e.table_id.lower() != tid_clean:
+            continue
+        if st_clean and e.state != st_clean:
+            continue
+        if (
+            q_clean
+            and q_clean not in e.table_id.lower()
+            and q_clean not in e.col_name.lower()
+            and q_clean not in e.source_id.lower()
+            and q_clean not in e.state.lower()
+        ):
+            continue
+        filtered.append(e)
+
+    page_meta, sliced = build_page_meta(
+        filtered, limit=eff_limit, offset=eff_offset, facets=facets
+    )
+    resp = ColumnAccountabilityResp(
         freshness=freshness,
         commit_allowed=commit_allowed,
         total_columns=len(final_entries),
@@ -158,8 +196,11 @@ def _apply_staged_accountability_overlay(
         needs_confirmation_count=needs_confirmation,
         suggested_exclusion_count=suggested,
         unmapped_count=unmapped,
-        entries=final_entries,
+        page=page_meta,
+        entries=sliced,
     )
+    enforce_max_inline_bytes(resp, max_inline_bytes)
+    return resp
 
 
 def get_ontology_accountability(
@@ -167,8 +208,15 @@ def get_ontology_accountability(
     project_id: str,
     *,
     wave_id: str | None = None,
+    table_id: str | None = None,
+    status: str | None = None,
+    search: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+    max_inline_bytes: int | None = None,
 ) -> ColumnAccountabilityResp:
     """Compute Stage 2 column accountability over committed Graph A and active staged overlay."""
+    validate_page_bounds(limit, offset)
     clean_pid = validate_project_id_or_error(project_id)
     freshness = compute_freshness_envelope(project_service, clean_pid, wave_id=wave_id)
     _, _, base_ont = load_active_ontology_from_service(project_service, clean_pid)
@@ -179,7 +227,17 @@ def get_ontology_accountability(
     suggested = detect_suggested_system_exclusions(table_profiles, base_ont)
     acc = evaluate_column_accountability(base_ont, table_profiles, suggested)
     active_cands = _load_active_staged_candidates(project_service, clean_pid)
-    return _apply_staged_accountability_overlay(acc, active_cands, freshness)
+    return _apply_staged_accountability_overlay(
+        acc,
+        active_cands,
+        freshness,
+        table_id=table_id,
+        status=status,
+        search=search,
+        limit=limit,
+        offset=offset,
+        max_inline_bytes=max_inline_bytes,
+    )
 
 
 def preview_ontology_accountability(
@@ -189,8 +247,20 @@ def preview_ontology_accountability(
     *,
     fibo_loader: FiboReferenceOntologyLoader | None = None,
     wave_id: str | None = None,
+    table_id: str | None = None,
+    status: str | None = None,
+    search: str | None = None,
+    limit: int | None = None,
+    offset: int | None = None,
+    max_inline_bytes: int | None = None,
 ) -> ColumnAccountabilityResp:
     """Evaluate read-only column accountability on compiled draft delta ops or YAML text."""
+    eff_table_id = table_id if table_id is not None else req.table_id
+    eff_status = status if status is not None else req.status
+    eff_search = search if search is not None else req.search
+    eff_limit = limit if limit is not None else (req.limit if req.limit is not None else 50)
+    eff_offset = offset if offset is not None else (req.offset if req.offset is not None else 0)
+    validate_page_bounds(eff_limit, eff_offset)
     clean_pid = validate_project_id_or_error(project_id)
     freshness = compute_freshness_envelope(project_service, clean_pid, wave_id=wave_id)
     _, active_rev, base_ont = load_active_ontology_from_service(project_service, clean_pid)
@@ -219,7 +289,17 @@ def preview_ontology_accountability(
     suggested = detect_suggested_system_exclusions(table_profiles, candidate)
     acc = evaluate_column_accountability(candidate, table_profiles, suggested)
     active_cands = _load_active_staged_candidates(project_service, clean_pid)
-    return _apply_staged_accountability_overlay(acc, active_cands, freshness)
+    return _apply_staged_accountability_overlay(
+        acc,
+        active_cands,
+        freshness,
+        table_id=eff_table_id,
+        status=eff_status,
+        search=eff_search,
+        limit=eff_limit,
+        offset=eff_offset,
+        max_inline_bytes=max_inline_bytes,
+    )
 
 
 __all__ = ["get_ontology_accountability", "preview_ontology_accountability"]

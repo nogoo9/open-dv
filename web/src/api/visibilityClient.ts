@@ -45,8 +45,19 @@ export type VaultEntitiesQuery = {
 	cluster?: string;
 	q?: string;
 	wave_only?: boolean;
+	lod_center?: string;
+	lod_hops?: number;
 	limit?: number;
 	offset?: number;
+};
+export type AccountabilityQuery = {
+	wave_id?: string;
+	table_id?: string;
+	status?: string;
+	search?: string;
+	limit?: number;
+	offset?: number;
+	max_inline_bytes?: number;
 };
 export type VaultLineageQuery = {
 	focus_entity?: string;
@@ -90,6 +101,7 @@ export type VaultRunPreviewQuery = {
 	limit?: number;
 	offset?: number;
 	focusEntity?: string;
+	max_inline_bytes?: number;
 	signal?: S;
 };
 export type ModelingDecisionsQuery = {
@@ -164,18 +176,36 @@ export function createVisibilityApi(apiRequest: ReqFn) {
 			),
 		confirmGlossary: (pid: string, b: T.GlossaryConfirmReq, s?: S) =>
 			p<T.PinnedGlossaryRevision>(sub(pid, R.ontologyGlossaryConfirm), b, s),
-		getOntologyAccountability: (pid: string, waveId?: string, s?: S) =>
-			g<T.ColumnAccountabilityResp>(
+		getOntologyAccountability: (
+			pid: string,
+			waveIdOrQuery?: string | AccountabilityQuery,
+			s?: S,
+		) => {
+			const query =
+				typeof waveIdOrQuery === "string"
+					? { wave_id: waveIdOrQuery }
+					: waveIdOrQuery;
+			return g<T.ColumnAccountabilityResp>(
 				sub(pid, R.ontologyAccountability),
 				s,
-				waveId ? { wave_id: waveId } : undefined,
-			),
+				query,
+			);
+		},
 		previewOntologyAccountability: (
 			pid: string,
 			b: T.OntologyAccountabilityPreviewReq,
 			s?: S,
+			query?: AccountabilityQuery,
 		) =>
-			p<T.ColumnAccountabilityResp>(sub(pid, R.ontologyAccountability), b, s),
+			apiRequest<T.ColumnAccountabilityResp>(
+				sub(pid, R.ontologyAccountability),
+				{
+					method: "POST",
+					body: b,
+					signal: s,
+					query,
+				},
+			),
 		listOntologyConcepts: (pid: string, query: ConceptListQuery = {}, s?: S) =>
 			g<T.OntologyConceptsPageResp>(sub(pid, R.ontologyConcepts), s, query),
 		getOntologyConceptDetail: (pid: string, conceptUri: string, s?: S) =>

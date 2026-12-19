@@ -230,6 +230,7 @@ def get_vault_run_preview(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
     focus_entity: Annotated[str | None, Query()] = None,
+    max_inline_bytes: Annotated[int, Query(ge=1024, le=16_777_204)] = 262_144,
 ) -> VaultRunPreviewResp:
     return get_service(request).get_vault_run_preview(
         project_id,
@@ -239,6 +240,7 @@ def get_vault_run_preview(
         limit=limit,
         offset=offset,
         focus_entity=focus_entity,
+        max_inline_bytes=max_inline_bytes,
     )
 
 
@@ -247,8 +249,11 @@ def get_vault_ir(
     request: Request,
     project_id: str,
     wave_id: str | None = Query(default=None),
+    max_inline_bytes: Annotated[int, Query(ge=1024, le=16_777_204)] = 262_144,
 ) -> CertifiedVaultIR:
-    return get_service(request).get_vault_ir(project_id, wave_id=wave_id)
+    return get_service(request).get_vault_ir(
+        project_id, wave_id=wave_id, max_inline_bytes=max_inline_bytes
+    )
 
 
 @router.get("/projects/{project_id}/vault/status", response_model=VaultStatusResp)

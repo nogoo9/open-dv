@@ -18,6 +18,10 @@ from opendv.modeling._v8_helpers import (
 )
 from opendv.modeling.critics import run_v8_horizon_critic
 from opendv.modeling.horizon import run_v8_outer_loop
+from opendv.modeling.patch_simulator import verify_bucket_a_codemods
+from opendv.models.diagnostics import IRProverReport
+from opendv.sources.proving_cache import LocalProvingRowStore
+from pathlib import Path
 from opendv.modeling import DVModelingRequest, DVModelingResult, ModelingPreferences
 from opendv.modeling.models import VerifyDraftRequest
 from opendv.modeling.prompts import build_v7_prompt, build_v8_prompt, scan_fragility_surface
@@ -1148,3 +1152,115 @@ async def test_verify_mode_and_review_forward_ontology() -> None:
     v8_prompt = json.loads(harness.requests[0].prompt)
     assert "ontology_concepts" in v8_prompt
     assert "document_citations" in v8_prompt
+
+
+@pytest.mark.asyncio
+async def test_v8_outer_loop_and_review_forward_proving_row_store(tmp_path: Path) -> None:
+    """verify_bucket_a_codemods, run_v8_outer_loop, & review forward proving_row_store to V6."""
+    profiles, ontology, draft_ir, cert_ir = _build_v8_fixture(
+        narrow_decimal=True, clean_for_steer=True
+    )
+    store = LocalProvingRowStore(tmp_path / "ps_v8", salt_hex="44" * 32, expected_limit=10)
+    seen_stores: list[Any] = []
+
+    class _RecordingProver:
+        def prove(
+            self,
+            certified_ir: Any,
+            profs: Any,
+            *,
+            policy: Any = "balanced",
+            source_rows_by_table: Any = None,
+            table_sample_flags: Any = None,
+            real_row_proving: bool = True,
+            proving_row_store: Any = None,
+            **kwargs: Any,
+        ) -> IRProverReport:
+            _ = (certified_ir, profs, policy, source_rows_by_table, table_sample_flags, real_row_proving, kwargs)
+            seen_stores.append(proving_row_store)
+            return IRProverReport(
+                dyn_results={"DV-DYN-001": True}, ast_violations=[], empirical_smells=[],
+                counterexamples=[],
+            )
+
+    vctx = VerifierContext(
+        profiles=profiles,
+        ontology=ontology,
+        policy="balanced",
+        parsed_doc_pages={
+            "doc-policy-1": {2: "Order amount requires high decimal precision across waves."},
+        },
+    )
+    prover = _RecordingProver()
+    verify_bucket_a_codemods(
+        draft_ir, verifier_ctx=vctx, prover=prover, proving_row_store=store,
+    )
+    assert seen_stores == [store]
+
+    seen_stores.clear()
+    steer_op = BucketAOperatorCall(
+        operator="WIDEN_TYPE_TO_DECIMAL",
+        sat_name="sat_order",
+        source_column="order_amount",
+        params={"precision": "18", "scale": "4"},
+    )
+    harness = ModelingMockHarness(
+        DeterministicMockHarness(
+            scripts_by_agent={
+                "dv-horizon-critic": [
+                    HorizonCriticVerdict(
+                        score=70, classification="NEEDS_STEER", bucket_a_ops=[steer_op],
+                    ),
+                    HorizonCriticVerdict(score=92, classification="REASONABLY_STABLE"),
+                ],
+                "dv-semantic-critic": [
+                    SemanticCriticVerdict(score=95, findings=[], accepted_waiver_ids=[]),
+                ],
+            }
+        )
+    )
+    outcome = await run_v8_outer_loop(
+        run_id="run-v8-prs", draft_ir=draft_ir, certified_ir=cert_ir,
+        verifier_report=VerifierReport(passed=True), verifier_ctx=vctx,
+        profiles=profiles, locks=None, prior_ir=None, prover=prover, policy="balanced",
+        budget=CEGAR_POLICY_SPECS["balanced"].budget, harness=harness,
+        horizon_assumptions=(), src_fingerprint="fp_v8_prs", turns_used=0, tokens_used=0,
+        token_count_source="estimated", seq_ref=[0], event_sink=InMemoryRunEventSink(),
+        checkpoint_store=InMemoryRunCheckpointStore(),
+        v7_verdict=SemanticCriticVerdict(score=95, findings=[], accepted_waiver_ids=[]),
+        ontology=ontology, proving_row_store=store,
+    )
+    assert outcome.status == "PROCEED"
+    assert seen_stores == [store]
+
+    seen_stores.clear()
+    review_harness = ModelingMockHarness(
+        DeterministicMockHarness(
+            scripts_by_agent={
+                "dv-horizon-critic": [
+                    HorizonCriticVerdict(
+                        score=70, classification="NEEDS_STEER", bucket_a_ops=[steer_op],
+                    ),
+                    HorizonCriticVerdict(score=92, classification="REASONABLY_STABLE"),
+                ],
+                "dv-semantic-critic": [
+                    SemanticCriticVerdict(score=95, findings=[], accepted_waiver_ids=[]),
+                ],
+            }
+        )
+    )
+    prior_res = DVModelingResult(
+        run_id="run-v8-rev-prs", status="CERTIFIED_FAST", next_action="READY_FOR_DOWNSTREAM",
+        policy="balanced", wave_number=1, attempts_used=1, certified_ir=cert_ir, draft_ir=draft_ir,
+        verifier_report=VerifierReport(passed=True),
+        v7_verdict=SemanticCriticVerdict(score=95, findings=[], accepted_waiver_ids=[]),
+    )
+    review_req = DVModelingRequest(
+        run_id="run-v8-rev-prs", project_id="proj-v8", ontology=ontology, profiles=profiles,
+        policy="balanced", harness=review_harness, event_sink=InMemoryRunEventSink(),
+        checkpoint_store=InMemoryRunCheckpointStore(), proving_row_store=store,
+        verifier_ctx=vctx,
+    )
+    reviewed = await run_v8_horizon_review(review_req, prior_res, prover=prover)
+    assert reviewed.status == "CERTIFIED"
+    assert seen_stores == [store]

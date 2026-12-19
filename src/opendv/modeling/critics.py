@@ -5,19 +5,24 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from opendv.modeling._critic_partitioner import V7ExecSpec, execute_v7_critic
+from opendv.modeling._critic_partitioner import (
+    CLUSTER_REVIEW_ENTITY_TRIGGER,
+    MAX_CLUSTER_OWNED_ENTITIES,
+    V7ExecSpec,
+    execute_v7_critic,
+    partition_vault_for_critic,
+    total_core_entities,
+)
 from opendv.modeling._mmad_critics import (
     anonymize_horizon_verdict,
     normalize_horizon_verdict,
     parse_critic_verdict,
     resolve_effective_critic_harness,
 )
-from opendv.modeling._modeling_progress import (
-    emit_ctx_draft_preview,
-    emit_ctx_progress,
-    stage_label_for,
-)
+from opendv.modeling._modeling_progress import stage_label_for
+from opendv.modeling._progress_preview import emit_ctx_draft_preview, emit_ctx_progress
 from opendv.modeling._v8_anchor import validate_v8_promoted_constraints
+from opendv.modeling._v8_partitioner import execute_v8_critic
 from opendv.modeling._waiver_rubric import (
     audit_v6b_justifications,
     finalize_v6b_report_and_draft,
@@ -130,14 +135,45 @@ async def run_v8_horizon_critic(
     )
     guide, _ = resolve_modeling_guide(guide_markdown, pack_loader)
     sys_inst = _load_pack_text("dv-horizon-critic", pack_loader=pack_loader)
+    ovr = model_overrides or {}
+    v8_ovr = (ovr.get("dv-horizon-critic") or ovr.get("FRONTIER_CRITIC") or "").strip() or None
+    core_entities = total_core_entities(ir)
+    if core_entities > CLUSTER_REVIEW_ENTITY_TRIGGER:
+        parts = partition_vault_for_critic(
+            ir,
+            profiles=profiles,
+            locks=locks,
+            ontology=ontology,
+            v8_fragility_filter=True,
+        )
+        return await execute_v8_critic(
+            run_id=run_id,
+            ir=ir,
+            profiles=profiles,
+            locks=locks,
+            horizon_assumptions=horizon_assumptions,
+            policy=policy,
+            budget=budget,
+            eff_harness=eff_h,
+            sys_inst=sys_inst,
+            guide=guide,
+            v8_override=v8_ovr,
+            model_overrides=ovr,
+            prefs=prefs,
+            ontology=ontology,
+            business_context_hints=business_context_hints,
+            pack_loader=pack_loader,
+            fragility_summary=fragility_summary,
+            event_sink=event_sink,
+            partitions=parts,
+        )
+
     frag = fragility_summary or scan_fragility_surface(ir, profiles, locks, ontology)
     prompt = build_v8_prompt(
         ir, frag, profiles, locks, horizon_assumptions, ontology=ontology,
         modeling_preferences=prefs, business_context_hints=business_context_hints,
         guide_markdown=guide, pack_loader=pack_loader,
     )
-    ovr = model_overrides or {}
-    v8_ovr = (ovr.get("dv-horizon-critic") or ovr.get("FRONTIER_CRITIC") or "").strip() or None
     req = ModelingTurnRequest(
         run_id=run_id, agent_id="dv-horizon-critic", step="step6", prompt=prompt,
         system_instructions=sys_inst, output_schema=HorizonCriticVerdict,
@@ -161,7 +197,7 @@ async def run_v8_horizon_critic(
         locks=locks,
         horizon_assumptions=horizon_assumptions,
         ontology=ontology,
-    )
+    ).model_copy(update={"compaction_applied": core_entities > MAX_CLUSTER_OWNED_ENTITIES})
     return anonymize_horizon_verdict(anchored), res
 
 

@@ -51,7 +51,14 @@ _SENTINEL_TEXTS: Final[frozenset[str]] = frozenset(
     {"N/A", "NA", "NONE", "NULL", "UNKNOWN", "UNK", "UNKN", "TBD", "MISSING", "NIL", "<NULL>", "-"}
 )
 _SENTINEL_NUMS: Final[frozenset[str]] = frozenset({"0", "-1", "-2", "-99", "-999", "-9999"})
+_SENTINEL_INTS: Final[frozenset[int]] = frozenset({0, -1, -2, -99, -999, -9999})
 _UNIQUE_RATIO_FLOOR: Final[float] = 0.98
+
+
+@lru_cache(maxsize=1024)
+def cached_portable_type(sql_type: str) -> Any:
+    """Memoize map_sql_to_portable_type for hot 100k-column containment loops."""
+    return map_sql_to_portable_type(sql_type)
 
 
 @dataclass
@@ -72,35 +79,57 @@ class ColEntry:
     sentinel_filtered_count: int = 0
 
 
-def is_fk_sentinel_value(val: Any, col: ColumnProfile | None = None) -> bool:
+def is_fk_sentinel_value(
+    val: Any,
+    col: ColumnProfile | None = None,
+    *,
+    detected_sentinels: frozenset[str] | None = None,
+) -> bool:
     """Return True if val is a legacy non-null FK sentinel (not None, blank, or MASKED_PII)."""
     if val is None or isinstance(val, bool):
         return False
-    text = val.strip() if isinstance(val, str) else str(val).strip()
-    if not text or text == MASKED_PII_TOKEN:
-        return False
-    upper = text.upper()
-    if upper in _SENTINEL_TEXTS or text in _SENTINEL_NUMS:
-        return True
-    detected = (
-        {s.upper() for s in col.shape_stats.detected_sentinels if s}
-        if col is not None and col.shape_stats is not None
-        else set()
-    )
-    if upper in detected:
-        return True
-    if text.isascii() and text.isdigit():
-        chars = set(text)
-        if (len(text) >= 2 and chars == {"0"}) or (len(text) >= 6 and chars == {"9"}):
+    if detected_sentinels is None and col is not None and col.shape_stats is not None:
+        detected = (
+            frozenset(s.upper() for s in col.shape_stats.detected_sentinels if s)
+            if col.shape_stats.detected_sentinels
+            else frozenset()
+        )
+    else:
+        detected = detected_sentinels or frozenset()
+    if type(val) is int:
+        if val in _SENTINEL_INTS:
             return True
-    if isinstance(val, float) or "." in text or "e" in text.lower():
+        if not detected and -9999 < val < 999999:
+            return False
+        text = str(val)
+    elif type(val) is str:
+        text = val.strip() if (val and (val[0].isspace() or val[-1].isspace())) else val
+        if not text or text == MASKED_PII_TOKEN:
+            return False
+    else:
+        text = str(val).strip()
+        if not text or text == MASKED_PII_TOKEN:
+            return False
+    if text in _SENTINEL_NUMS:
+        return True
+    upper = text.upper()
+    if upper in _SENTINEL_TEXTS or (detected and upper in detected):
+        return True
+    if (
+        text[0].isdigit()
+        and text.isascii()
+        and text.isdigit()
+        and ((len(text) >= 2 and set(text) == {"0"}) or (len(text) >= 6 and set(text) == {"9"}))
+    ):
+        return True
+    if isinstance(val, float) or "." in text or "e" in text or "E" in text:
         try:
             dec = Decimal(text)
         except InvalidOperation:
             return False
         if dec.is_finite() and dec == dec.to_integral_value():
             norm_int = str(int(dec))
-            if norm_int in _SENTINEL_NUMS or norm_int.upper() in detected:
+            if norm_int in _SENTINEL_NUMS or (detected and norm_int.upper() in detected):
                 return True
             if (
                 len(norm_int) >= 6
@@ -227,7 +256,7 @@ def has_fk_suffix(col_name: str) -> bool:
 
 def type_family(col: ColumnProfile) -> str:
     """Map column SQL type to coarse portable compatibility family."""
-    ptype = map_sql_to_portable_type(col.sql_type)
+    ptype = cached_portable_type(col.sql_type)
     if ptype in ("INT32", "INT64") or isinstance(ptype, DecimalType):
         return "NUMERIC"
     if ptype == "FIXED_BINARY_32":
@@ -239,14 +268,20 @@ def should_skip_column(col: ColumnProfile) -> bool:
     """Return True for non-key column shapes and types (BOOLEAN/DATE/TIMESTAMP/FREE_TEXT)."""
     if col.format_shape in _SKIP_SHAPES:
         return True
-    ptype = map_sql_to_portable_type(col.sql_type)
+    ptype = cached_portable_type(col.sql_type)
     return isinstance(ptype, str) and ptype in _SKIP_PORTABLE
 
 
-def is_target_col(tbl: TableProfile, col: ColumnProfile) -> bool:
+def is_target_col(
+    tbl: TableProfile,
+    col: ColumnProfile,
+    *,
+    pk_count: int | None = None,
+) -> bool:
     """Return True if column is a valid single-col PK, natural BK, or >= 95% unique non-trap."""
     uniqueness_ratio = col.distinct_count_est / max(1, tbl.row_count_est)
-    pk_count = sum(1 for c in tbl.columns if c.is_pk)
+    if pk_count is None:
+        pk_count = sum(1 for c in tbl.columns if c.is_pk)
     if col.is_pk:
         return pk_count <= 1 or uniqueness_ratio >= 0.95
     if col.format_shape == "INT_SEQ":
@@ -452,6 +487,7 @@ __all__ = [
     "ColEntry",
     "_canon",
     "_is_non_fk_measure_int",
+    "cached_portable_type",
     "canonicalize_key_value",
     "digest_scalar",
     "digest_tuple",

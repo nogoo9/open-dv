@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import Field, model_validator
 
 from opendv.models._predicate_eval import PredicateNode
-from opendv.models.diagnostics import StrictModel
+from opendv.models.diagnostics import CqProofStatus, StrictModel
 
 if TYPE_CHECKING:
     from opendv.models.ontology import GraphAOntology
@@ -189,6 +189,7 @@ __all__ = [
     "CompetencyQuestionSpec",
     "CqAggFn",
     "CqExecutionProofResult",
+    "CqProofStatus",
     "CqRequiredAttributeRef",
     "CqSqlQueryPlan",
     "CqTemporalMode",

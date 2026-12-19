@@ -61,6 +61,7 @@ from opendv.models.vault_ir_certified import (
 )
 from opendv.verifier.ports import VerifierReport
 from tests.fixtures.scale_200 import SCALE_DOMAINS, build_scale_200_table_profiles
+from tests.helpers import extract_prompt_json
 
 
 class _StubShardingHarness:
@@ -775,7 +776,7 @@ def test_build_ship_vault_prompt_preserves_all_table_bindings_and_composite_rela
         hints=[],
         hold_answers=None,
     )
-    payload = json.loads(prompt.split("\n", 1)[0])
+    payload = extract_prompt_json(prompt)
     prompt_bindings = payload["ontology"]["concepts"][0]["bindings"]
     assert len(prompt_bindings) == 13
     assert prompt_bindings[-1] == "src:Order Details.Order ID"
@@ -906,7 +907,7 @@ def test_build_ship_vault_prompt_shard_scoped_and_overflow_overlaps() -> None:
         cluster_id="c_shard",
         cluster_tables=[shard_tbl],
     )
-    payload = json.loads(prompt.split("\n", 1)[0])
+    payload = extract_prompt_json(prompt)
     ovs = payload["pk_containment_overlaps"]
     assert len(ovs) == 2
     assert ovs[0]["edge_kind"] == "composite_fk"
@@ -947,7 +948,7 @@ def test_build_ship_vault_prompt_shard_scoped_and_overflow_overlaps() -> None:
         hints=[],
         hold_answers=None,
     )
-    overflow_payload = json.loads(overflow_prompt.split("\n", 1)[0])
+    overflow_payload = extract_prompt_json(overflow_prompt)
     # Compacted to 7-tuples on overflow AND retained <= 25 compact overlap dicts
     assert isinstance(overflow_payload["tables"][0]["columns"][0], list)
     compact_ovs = overflow_payload["pk_containment_overlaps"]

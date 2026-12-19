@@ -181,6 +181,7 @@ export function VaultModelPage() {
 				real_row_proving: proj?.settings_snapshot.real_row_proving ?? true,
 				seal: false,
 				interrupts_mode: "auto",
+				full_rebuild: false,
 				wave_id: proj?.open_wave_id ?? undefined,
 			});
 			setActiveStep6Run(run, proj?.active_ontology_rev_id ?? null);

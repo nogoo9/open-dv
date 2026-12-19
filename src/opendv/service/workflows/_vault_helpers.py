@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from opendv.models.diagnostics import AntiPatternJustification
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import OcrPageReceipt
+from opendv.models.modeling_preferences import ProvingRowStorePort
 from opendv.models.ontology import GraphAOntology
 from opendv.models.project import (
     EvolutionLockSpec,
@@ -28,7 +32,11 @@ from opendv.service.parsing_svc import ParsingService
 from opendv.service.secrets import KeyringSecretStore
 from opendv.service.workflows._discovery_wave_ops import load_doc_map_for_source
 from opendv.service.workflows._source_doc_pages import load_doc_pages_and_ocr_receipts
-from opendv.service.workflows._vault_proving import load_cached_proving_samples_with_digests
+from opendv.service.workflows._vault_proving import (
+    create_runtime_proving_row_store,
+    load_cached_proving_samples_with_digests,
+    proving_samples_dir,
+)
 from opendv.service.workflows._vault_requests import (
     build_initial_modeling_request,
     prepare_resume_cegar_request,
@@ -133,7 +141,22 @@ def resolve_wave_ontology_rev_id(
     )
 
 
-def load_verifier_inputs(
+@dataclass(frozen=True)
+class VerifierInputsBundle:
+    """Bundled wave-scoped verifier inputs, anchor clusters, and optional proving store."""
+
+    ontology: GraphAOntology
+    profiles: list[SourceProfile]
+    clusters: list[tuple[str, Sequence[str]]]
+    locks: EvolutionLockSpec | None
+    prior_ir: CertifiedVaultIR | None
+    assumptions: list[HorizonAssumptionSpec]
+    ctx: VerifierContext
+    anchor_hub_clusters: frozenset[str]
+    proving_row_store: ProvingRowStorePort | None
+
+
+def _hydrate_verifier_inputs(
     project_service: ProjectService,
     runtime_store: RuntimeCoordinationStore,
     workspace_root: Path,
@@ -145,16 +168,9 @@ def load_verifier_inputs(
     cdc_volatility_by_table: Mapping[str, Mapping[str, float]] | None = None,
     fk_turnover_by_table: Mapping[str, Mapping[str, float]] | None = None,
     parsing_service: ParsingService | None = None,
-) -> tuple[
-    GraphAOntology,
-    list[SourceProfile],
-    list[tuple[str, Sequence[str]]],
-    EvolutionLockSpec | None,
-    CertifiedVaultIR | None,
-    list[HorizonAssumptionSpec],
-    VerifierContext,
-]:
-    """Hydrate wave-scoped ontology, profiles, doc maps, OCR receipts, and VerifierContext."""
+    lazy_proving_store: bool = False,
+) -> VerifierInputsBundle:
+    """Hydrate wave-scoped verifier inputs with optional lazy ProvingRowStorePort."""
     view = project_service.get_project_view(project_id)
     target_wave, prior_wave = resolve_target_and_prior_wave(view, wave_id)
     eff_wave_id = target_wave.wave_id if target_wave is not None else None
@@ -217,6 +233,7 @@ def load_verifier_inputs(
             ocr_by_id.setdefault(rcpt.receipt_id, rcpt)
 
     clusters: list[tuple[str, Sequence[str]]] = []
+    anchor_hub_clusters: frozenset[str] = frozenset()
     if all_tables:
         all_ovs = [o for p in profiles for o in p.pk_containment_overlaps]
         clustered = cluster_tables(all_tables, containment_overlaps=all_ovs)
@@ -224,6 +241,7 @@ def load_verifier_inputs(
         for tid, cid in clustered.table_to_cluster.items():
             by_cluster.setdefault(cid, []).append(tid)
         clusters = sorted(by_cluster.items())
+        anchor_hub_clusters = clustered.anchor_hub_clusters
 
     prior_ir: CertifiedVaultIR | None = None
     locks: EvolutionLockSpec | None = None
@@ -253,15 +271,32 @@ def load_verifier_inputs(
         else real_row_proving_override
     )
     capped_keys: dict[str, list[str]] = {}
-    source_rows, sample_flags, target_digests = load_cached_proving_samples_with_digests(
-        runtime_store,
-        secret_store,
-        project_id,
-        profiles,
-        proving_sample_rows=view.settings_snapshot.proving_sample_rows,
-        real_row_proving=eff_real_row,
-        capped_keys_out=capped_keys,
-    )
+    source_rows: dict[str, list[dict[str, Any]]] = {}
+    sample_flags: dict[str, bool] = {}
+    target_digests: dict[str, dict[str, list[int]]] = {}
+    proving_row_store: ProvingRowStorePort | None = None
+    if lazy_proving_store:
+        if eff_real_row and profiles and secret_store is not None:
+            pdir_real = os.path.realpath(os.fspath(proving_samples_dir(runtime_store, project_id)))
+            if os.path.isdir(pdir_real):
+                proving_row_store = create_runtime_proving_row_store(
+                    runtime_store,
+                    secret_store,
+                    project_id,
+                    expected_limit=view.settings_snapshot.proving_sample_rows,
+                    profiles=profiles,
+                    create_salt_if_missing=False,
+                )
+    else:
+        source_rows, sample_flags, target_digests = load_cached_proving_samples_with_digests(
+            runtime_store,
+            secret_store,
+            project_id,
+            profiles,
+            proving_sample_rows=view.settings_snapshot.proving_sample_rows,
+            real_row_proving=eff_real_row,
+            capped_keys_out=capped_keys,
+        )
     proving_salt = (
         secret_store.get_secret(f"PROVING_SALT_{project_id}")
         if (secret_store is not None and eff_real_row)
@@ -290,15 +325,145 @@ def load_verifier_inputs(
         },
         fk_turnover_by_table={k: dict(v) for k, v in (fk_turnover_by_table or {}).items()},
     )
+    return VerifierInputsBundle(
+        ontology=ontology,
+        profiles=profiles,
+        clusters=clusters,
+        locks=locks,
+        prior_ir=prior_ir,
+        assumptions=assumptions,
+        ctx=ctx,
+        anchor_hub_clusters=anchor_hub_clusters,
+        proving_row_store=proving_row_store,
+    )
+
+
+def load_verifier_inputs_for_scaling(
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
+    workspace_root: Path,
+    project_id: str,
+    *,
+    wave_id: str | None = None,
+    secret_store: KeyringSecretStore | None = None,
+    real_row_proving_override: bool | None = None,
+    cdc_volatility_by_table: Mapping[str, Mapping[str, float]] | None = None,
+    fk_turnover_by_table: Mapping[str, Mapping[str, float]] | None = None,
+    parsing_service: ParsingService | None = None,
+    lazy_proving_store: bool = True,
+) -> VerifierInputsBundle:
+    """Hydrate verifier inputs with anchor hubs and lazy ProvingRowStorePort by default."""
+    return _hydrate_verifier_inputs(
+        project_service,
+        runtime_store,
+        workspace_root,
+        project_id,
+        wave_id=wave_id,
+        secret_store=secret_store,
+        real_row_proving_override=real_row_proving_override,
+        cdc_volatility_by_table=cdc_volatility_by_table,
+        fk_turnover_by_table=fk_turnover_by_table,
+        parsing_service=parsing_service,
+        lazy_proving_store=lazy_proving_store,
+    )
+
+
+def load_verifier_inputs_with_anchors(
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
+    workspace_root: Path,
+    project_id: str,
+    *,
+    wave_id: str | None = None,
+    secret_store: KeyringSecretStore | None = None,
+    real_row_proving_override: bool | None = None,
+    cdc_volatility_by_table: Mapping[str, Mapping[str, float]] | None = None,
+    fk_turnover_by_table: Mapping[str, Mapping[str, float]] | None = None,
+    parsing_service: ParsingService | None = None,
+) -> tuple[
+    GraphAOntology,
+    list[SourceProfile],
+    list[tuple[str, Sequence[str]]],
+    EvolutionLockSpec | None,
+    CertifiedVaultIR | None,
+    list[HorizonAssumptionSpec],
+    VerifierContext,
+    frozenset[str],
+]:
+    """Hydrate wave-scoped verifier inputs plus anchor_hub_clusters without double clustering."""
+    b = _hydrate_verifier_inputs(
+        project_service,
+        runtime_store,
+        workspace_root,
+        project_id,
+        wave_id=wave_id,
+        secret_store=secret_store,
+        real_row_proving_override=real_row_proving_override,
+        cdc_volatility_by_table=cdc_volatility_by_table,
+        fk_turnover_by_table=fk_turnover_by_table,
+        parsing_service=parsing_service,
+        lazy_proving_store=False,
+    )
+    return (
+        b.ontology,
+        b.profiles,
+        b.clusters,
+        b.locks,
+        b.prior_ir,
+        b.assumptions,
+        b.ctx,
+        b.anchor_hub_clusters,
+    )
+
+
+def load_verifier_inputs(
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
+    workspace_root: Path,
+    project_id: str,
+    *,
+    wave_id: str | None = None,
+    secret_store: KeyringSecretStore | None = None,
+    real_row_proving_override: bool | None = None,
+    cdc_volatility_by_table: Mapping[str, Mapping[str, float]] | None = None,
+    fk_turnover_by_table: Mapping[str, Mapping[str, float]] | None = None,
+    parsing_service: ParsingService | None = None,
+) -> tuple[
+    GraphAOntology,
+    list[SourceProfile],
+    list[tuple[str, Sequence[str]]],
+    EvolutionLockSpec | None,
+    CertifiedVaultIR | None,
+    list[HorizonAssumptionSpec],
+    VerifierContext,
+]:
+    """Hydrate wave-scoped ontology, profiles, doc maps, OCR receipts, and VerifierContext."""
+    ontology, profiles, clusters, locks, prior_ir, assumptions, ctx, _anchors = (
+        load_verifier_inputs_with_anchors(
+            project_service,
+            runtime_store,
+            workspace_root,
+            project_id,
+            wave_id=wave_id,
+            secret_store=secret_store,
+            real_row_proving_override=real_row_proving_override,
+            cdc_volatility_by_table=cdc_volatility_by_table,
+            fk_turnover_by_table=fk_turnover_by_table,
+            parsing_service=parsing_service,
+        )
+    )
     return ontology, profiles, clusters, locks, prior_ir, assumptions, ctx
 
 
 __all__ = [
+    "VerifierInputsBundle",
     "build_initial_modeling_request",
     "build_vault_guided_view",
     "build_vault_status",
     "load_cegar_result",
     "load_verifier_inputs",
+    "load_verifier_inputs_for_scaling",
+    "load_verifier_inputs_with_anchors",
     "load_wave_waivers_and_assumptions",
     "map_cegar_status_to_run_status",
     "persist_cegar_result",

@@ -18,8 +18,10 @@ from opendv.models.diagnostics import (
     VerifierDiagnostic,
 )
 from opendv.models.enrichment import DocumentScanTableDecode
+from opendv.models.events import ModelingProgressPayload
 from opendv.models.grounding_ext import CatalogDescriptionBundle
 from opendv.models.grounding_packets import ContainmentDiagnostics
+from opendv.models.merkle import DeltaSynthesisPlan
 from opendv.models.modeling_preferences import (
     ModelingPreferences,
     NextActionEnum,
@@ -49,6 +51,7 @@ class VaultBuildReq(StrictModel):
     business_context_hints: str | None = Field(default=None, max_length=12_000)
     wave_id: str | None = None
     seal: bool = False
+    full_rebuild: bool = False
     interrupts_mode: Literal["auto", "advisory_only"] = "auto"
 
 
@@ -423,6 +426,7 @@ __all__ = [
     "AttemptSnapshotSpec",
     "BucketAOperator",
     "BucketAOperatorCall",
+    "DeltaSynthesisPlan",
     "DocumentScanPoolManifest",
     "DocumentScanPoolSummary",
     "DraftPreviewRecord",
@@ -438,6 +442,7 @@ __all__ = [
     "HorizonQuestion",
     "MigrationApplyResp",
     "ModelSpecResp",
+    "ModelingProgressPayload",
     "ProfileBundle",
     "SemanticCriticSubscores",
     "SemanticCriticVerdict",

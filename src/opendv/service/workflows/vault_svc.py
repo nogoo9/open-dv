@@ -62,6 +62,7 @@ from opendv.service.workflows._vault_waivers import (
     submit_vault_waiver_op,
     verify_vault_for_wave,
 )
+from opendv.service.workflows._visibility_freshness import enforce_max_inline_bytes
 
 if TYPE_CHECKING:
     from opendv.service.workflows._stage1_queue import Stage1JobManager
@@ -270,9 +271,17 @@ class VaultService:
             wave_id=req_wave_id,
         )
 
-    def get_vault_ir(self, project_id: str, *, wave_id: str | None = None) -> CertifiedVaultIR:
+    def get_vault_ir(
+        self,
+        project_id: str,
+        *,
+        wave_id: str | None = None,
+        max_inline_bytes: int | None = None,
+    ) -> CertifiedVaultIR:
         """Return the active or wave-scoped CertifiedVaultIR (including stale open-wave IR)."""
-        return get_vault_ir_for_wave(self._project, project_id, wave_id=wave_id)
+        ir = get_vault_ir_for_wave(self._project, project_id, wave_id=wave_id)
+        enforce_max_inline_bytes(ir, max_inline_bytes)
+        return ir
 
     def verify_vault(self, project_id: str, *, wave_id: str | None = None) -> VaultVerifyResp:
         """Execute deterministic V1-V6 + V6b verification, gating stale open-wave IR."""
@@ -321,12 +330,15 @@ class VaultService:
         limit: int = 50,
         offset: int = 0,
         focus_entity: str | None = None,
+        max_inline_bytes: int | None = None,
     ) -> VaultRunPreviewResp:
         """Project volatile post-L1 draft preview for an active or paused Step 6 run."""
-        return build_vault_run_preview(
+        resp = build_vault_run_preview(
             self._project, self._runtime, project_id, run_id,
             zone=zone, q=q, limit=limit, offset=offset, focus_entity=focus_entity,
         )
+        enforce_max_inline_bytes(resp, max_inline_bytes)
+        return resp
 
     def list_modeling_decisions(
         self,

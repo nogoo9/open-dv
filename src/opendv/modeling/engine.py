@@ -5,14 +5,14 @@ from __future__ import annotations
 from typing import Any, Literal
 
 import opendv.modeling._engine_helpers as eh
-from opendv.modeling._modeling_progress import (
+from opendv.modeling._engine_stage3 import maybe_run_stage3b, run_l1_and_overlay
+from opendv.modeling._modeling_progress import phase_for_stage, stage_payload
+from opendv.modeling._progress_preview import (
     attempt_snapshot_payload,
     emit_gates_progress_and_preview,
     emit_l1_progress,
     emit_survey_progress,
     gate_stream_payload,
-    phase_for_stage,
-    stage_payload,
     sync_ctx_live_state,
 )
 from opendv.modeling._s605_hold import init_interrupt_session, run_gates_and_tag
@@ -49,7 +49,6 @@ from opendv.models.wire_dtos_vault import (
     draft_ir_snapshot_meta,
 )
 from opendv.verifier.hint_survey import survey_modeling_hints
-from opendv.verifier.l1_codemods import run_l1_codemods
 from opendv.verifier.ports import IRRuntimeProver, VerifierReport
 
 
@@ -64,15 +63,7 @@ def _stage_ev(
 
 
 def _run_l1(ctx: eh.RunCtx, draft: DraftVaultIR) -> tuple[DraftVaultIR, CertifiedVaultIR]:
-    dl1, cir, _ = run_l1_codemods(
-        draft, profiles=ctx.req.profiles, ontology=ctx.req.ontology,
-        locks=ctx.req.wave.evolution_locks, prior_ir=ctx.req.wave.prior_certified_ir,
-        cdc_volatility_by_table=ctx.base_ctx.cdc_volatility_by_table,
-        fk_turnover_by_table=ctx.base_ctx.fk_turnover_by_table,
-        entity_count_overrides=ctx.base_ctx.entity_count_overrides,
-        modeling_preferences=ctx.req.modeling_preferences,
-    )
-    return dl1, cir
+    return run_l1_and_overlay(ctx, draft)
 
 
 def _execute_revert(ctx: eh.RunCtx) -> DVModelingResult:
@@ -320,6 +311,10 @@ async def model_vault(
             seq_ref=ctx.seq_ref, turns_offset=ctx.turns_used, tokens_offset=ctx.tokens_used,
             active_modeling_decisions=request.active_modeling_decisions,
             answered_dedup_keys=sorted(holds.answered_dedup_keys), telemetry=ctx.telemetry,
+            shard_cache=request.shard_cache, full_rebuild=request.full_rebuild,
+            anchor_hub_clusters=request.anchor_hub_clusters,
+            mounted_contracts=request.mounted_contracts,
+            has_zone3_consumer=request.has_zone3_consumer,
         )
         ctx.turns_used += t_used
         ctx.tokens_used += tok_used
@@ -339,6 +334,9 @@ async def model_vault(
 
         _stage_ev(ctx, "S6-03", attempt_idx)
         draft_l1, cert_ir = _run_l1(ctx, draft)
+        draft_l1, cert_ir = await maybe_run_stage3b(
+            ctx, draft_l1, cert_ir, attempt=attempt_idx
+        )
         if ctx.base_ctx.persisted_waivers:
             merged_w = _merge_persisted_waivers(
                 cert_ir.justifications, ctx.base_ctx.persisted_waivers

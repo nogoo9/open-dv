@@ -127,6 +127,19 @@ export function VaultScorecardTab({
 
 	const isStale = data?.freshness?.is_stale ?? false;
 	const checks = data?.checks ?? [];
+	const proofScope = data?.proof_scope ?? "FULL_LOCAL";
+	const proofScopePill =
+		proofScope === "ESTATE_WAREHOUSE_PUSHDOWN"
+			? "pill-warn"
+			: proofScope === "DELTA_SUBGRAPH"
+				? "pill-sal"
+				: "pill-ok";
+	const provedCq = data?.proved_cq_count ?? 0;
+	const carriedCq = data?.carried_forward_cq_count ?? 0;
+	const deferredCq = data?.deferred_estate_cq_count ?? 0;
+	const hasCqCoverage =
+		provedCq + carriedCq + deferredCq > 0 ||
+		Object.keys(data?.cq_coverage_counts ?? {}).length > 0;
 
 	return (
 		<div className="stack-md">
@@ -138,6 +151,26 @@ export function VaultScorecardTab({
 
 			<div className="panel row-between" style={{ flexWrap: "wrap", gap: 8 }}>
 				<div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+					{data && (
+						<span className={`pill ${proofScopePill} mono`}>
+							Proof Scope: {proofScope}
+						</span>
+					)}
+					{hasCqCoverage && (
+						<>
+							<span className="pill pill-ok mono">CQ Proved: {provedCq}</span>
+							{carriedCq > 0 && (
+								<span className="pill pill-sal mono">
+									CQ Carried Forward: {carriedCq}
+								</span>
+							)}
+							{deferredCq > 0 && (
+								<span className="pill pill-warn mono">
+									CQ Deferred Estate: {deferredCq}
+								</span>
+							)}
+						</>
+					)}
 					{Object.entries(data?.summary_counts ?? {}).map(([k, v]) => (
 						<span key={k} className="pill mono">
 							{k}: {v}

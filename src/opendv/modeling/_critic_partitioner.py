@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
-from opendv.modeling._interrupt_policy import select_decisions_for_ir
+from opendv.modeling._interrupt_policy import select_decisions_for_ir_with_dropped
 from opendv.modeling._mmad_critics import (
     apply_mmad_rubric_gate,
     merge_cluster_verdicts_core,
     parse_critic_verdict,
+)
+from opendv.modeling._v8_partitioner import (
+    build_scoped_partition_ir,
+    count_fragility_stars,
+    has_fragility_signals,
+    ref_tids_for_ir,
+    scope_profiles_for_ir,
 )
 from opendv.modeling.ports import (
     ModelingEventSink,
@@ -21,11 +29,12 @@ from opendv.modeling.ports import (
     ModelingTurnResult,
 )
 from opendv.modeling.prompts import build_v7_prompt, scan_fragility_surface
+from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.modeling_preferences import FragilitySurfaceSummary, ModelingPreferences
 from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import CegarPolicy, HarnessBudget, ModelTier
-from opendv.models.project import HorizonAssumptionSpec
+from opendv.models.project import EvolutionLockSpec, HorizonAssumptionSpec
 from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir_certified import (
     CertifiedHubSpec,
@@ -41,13 +50,16 @@ MAX_CLUSTER_OWNED_ENTITIES: Final[int] = 75
 
 @dataclass(frozen=True)
 class CriticClusterPartition:
-    """Disjoint core-entity partition with read-only 1-hop boundary Hubs for Gate V7."""
+    """Disjoint core-entity partition with read-only 1-hop boundary Hubs for Gate V7/V8."""
 
     cluster_id: str
     owned_entity_names: frozenset[str]
     boundary_hub_names: frozenset[str]
     scoped_ir: CertifiedVaultIR
     has_priority_signals: bool = False
+    audited_fragility_stars: int = 0
+    total_fragility_stars: int = 0
+    compaction_applied: bool = False
 
 
 def total_core_entities(ir: CertifiedVaultIR) -> int:
@@ -75,37 +87,34 @@ def _priority_names(ir: CertifiedVaultIR, report: VerifierReport | None) -> set[
 
 
 def _ref_tids(ir: CertifiedVaultIR) -> set[str]:
-    tids = {
-        *(sb.table_id for h in ir.hubs for sb in h.source_bindings if sb.table_id),
-        *(bk.table_id for h in ir.hubs for bk in h.business_keys if bk.table_id),
-        *(sb.table_id for k in ir.links for sb in k.source_bindings if sb.table_id),
-        *(sb.table_id for s in ir.satellites for sb in s.source_bindings if sb.table_id),
-    }
-    tids.update(s.source_table_id for s in ir.satellites if s.source_table_id)
-    tids.update(bt.source_table_id for bt in ir.bronze_tables if bt.source_table_id)
-    tids.update(sv.source_table_id for sv in ir.staging_views if sv.source_table_id)
-    return tids
+    return ref_tids_for_ir(ir)
 
 
-def _pack_star_chunks(stars: list[list[str]], max_e: int) -> list[list[str]]:
-    chunks: list[list[str]] = []
+def _pack_star_chunks_with_stars(
+    stars: list[list[str]], max_e: int
+) -> list[tuple[list[str], list[list[str]]]]:
+    chunks: list[tuple[list[str], list[list[str]]]] = []
     cur: list[str] = []
+    cur_stars: list[list[str]] = []
     for star in stars:
         if not star:
             continue
         if len(star) <= max_e:
             if cur and len(cur) + len(star) > max_e:
-                chunks.append(cur)
+                chunks.append((cur, cur_stars))
                 cur = list(star)
+                cur_stars = [star]
             else:
                 cur.extend(star)
+                cur_stars.append(star)
         else:
             if cur:
-                chunks.append(cur)
-                cur = []
-            chunks.extend(star[i : i + max_e] for i in range(0, len(star), max_e))
+                chunks.append((cur, cur_stars))
+                cur, cur_stars = [], []
+            for i in range(0, len(star), max_e):
+                chunks.append((star[i : i + max_e], [star[i : i + max_e]]))
     if cur:
-        chunks.append(cur)
+        chunks.append((cur, cur_stars))
     return chunks
 
 
@@ -145,23 +154,20 @@ def partition_vault_for_critic(
     report: VerifierReport | None = None,
     max_entities: int = MAX_CLUSTER_OWNED_ENTITIES,
     trigger_count: int = CLUSTER_REVIEW_ENTITY_TRIGGER,
+    v8_fragility_filter: bool = False,
+    profiles: Sequence[SourceProfile] = (),
+    locks: EvolutionLockSpec | None = None,
+    ontology: GraphAOntology | None = None,
 ) -> list[CriticClusterPartition]:
-    """Partition CertifiedVaultIR into disjoint <=max_entities 1-hop neighborhoods."""
+    """Partition CertifiedVaultIR into disjoint <=max_entities 1-hop + transitive Z3/Z4 closures."""
     all_core = _core_names(ir)
     prio = _priority_names(ir, report)
-    if total_core_entities(ir) <= trigger_count:
-        return [
-            CriticClusterPartition(
-                cluster_id="cluster_001",
-                owned_entity_names=frozenset(all_core),
-                boundary_hub_names=frozenset(),
-                scoped_ir=ir,
-                has_priority_signals=bool((all_core & prio) or ir.justifications),
-            )
-        ]
+    total_entities = total_core_entities(ir)
+    compaction = total_entities > MAX_CLUSTER_OWNED_ENTITIES
 
     hub_map = {h.hub_name: h for h in ir.hubs}
     link_map = {k.link_name: k for k in ir.links}
+    sat_map = {s.sat_name: s for s in ir.satellites}
     links_by_hub: dict[str | None, list[str]] = defaultdict(list)
     for k in ir.links:
         anc = (
@@ -193,46 +199,53 @@ def partition_vault_for_critic(
     ]:
         stars.append(orphan)
 
+    if total_entities <= trigger_count:
+        frag_stars = 0
+        if v8_fragility_filter:
+            frag = scan_fragility_surface(ir, profiles, locks, ontology)
+            if not has_fragility_signals(frag):
+                return []
+            frag_stars = count_fragility_stars(frag, stars, ir)
+        return [
+            CriticClusterPartition(
+                cluster_id="cluster_001",
+                owned_entity_names=frozenset(all_core),
+                boundary_hub_names=frozenset(),
+                scoped_ir=ir,
+                has_priority_signals=bool((all_core & prio) or ir.justifications),
+                audited_fragility_stars=frag_stars,
+                total_fragility_stars=frag_stars,
+                compaction_applied=compaction,
+            )
+        ]
+
     out: list[CriticClusterPartition] = []
-    for idx, owned_l in enumerate(_pack_star_chunks(stars, max(1, max_entities)), start=1):
+    for idx, (owned_l, chunk_stars) in enumerate(
+        _pack_star_chunks_with_stars(stars, max(1, max_entities)), start=1
+    ):
         owned = frozenset(owned_l)
-        bh = _boundary_hubs_for_owned(ir, owned, hub_map, link_map)
+        init_bh = _boundary_hubs_for_owned(ir, owned, hub_map, link_map)
         justs = [
             j
             for j in ir.justifications
             if j.entity_name in owned or (idx == 1 and j.entity_name not in all_core)
         ]
-        tmp = ir.model_copy(
-            update={
-                "hubs": [h for h in ir.hubs if h.hub_name in owned or h.hub_name in bh],
-                "links": [k for k in ir.links if k.link_name in owned],
-                "satellites": [s for s in ir.satellites if s.sat_name in owned],
-                "justifications": justs,
-            }
+        scoped, bh = build_scoped_partition_ir(
+            ir,
+            owned=owned,
+            initial_bh=init_bh,
+            justs=justs,
+            hub_map=hub_map,
+            link_map=link_map,
+            sat_map=sat_map,
         )
-        tids = _ref_tids(tmp)
-        scoped = tmp.model_copy(
-            update={
-                "bronze_tables": [bt for bt in ir.bronze_tables if bt.source_table_id in tids],
-                "staging_views": [sv for sv in ir.staging_views if sv.source_table_id in tids],
-                "pit_bridges": [
-                    pb
-                    for pb in ir.pit_bridges
-                    if pb.root_hub in owned
-                    or any(t in owned for t in pb.target_satellites_or_links)
-                ],
-                "information_marts": [
-                    mv
-                    for mv in ir.information_marts
-                    if mv.root_entity in owned or any(je in owned for je in mv.joined_entities)
-                ],
-                "column_triage": [
-                    ct
-                    for ct in ir.column_triage
-                    if ct.table_id in tids or ct.target_ref in owned
-                ],
-            }
-        )
+        frag_stars = 0
+        if v8_fragility_filter:
+            p_profs = scope_profiles_for_ir(profiles, scoped)
+            frag = scan_fragility_surface(scoped, p_profs, locks, ontology)
+            if not has_fragility_signals(frag):
+                continue
+            frag_stars = count_fragility_stars(frag, chunk_stars, scoped)
         out.append(
             CriticClusterPartition(
                 cluster_id=f"cluster_{idx:03d}",
@@ -240,6 +253,9 @@ def partition_vault_for_critic(
                 boundary_hub_names=bh,
                 scoped_ir=scoped,
                 has_priority_signals=bool(owned & prio) or bool(justs),
+                audited_fragility_stars=frag_stars,
+                total_fragility_stars=frag_stars,
+                compaction_applied=compaction,
             )
         )
     return out
@@ -275,27 +291,7 @@ def scope_profiles_for_partition(
     partition: CriticClusterPartition,
 ) -> list[SourceProfile]:
     """Scope SourceProfile tables to those referenced by partition.scoped_ir."""
-    tids = _ref_tids(partition.scoped_ir)
-    if not tids:
-        return []
-    out: list[SourceProfile] = []
-    for prof in profiles:
-        if not (tables := [t for t in prof.tables if t.table_id in tids]):
-            continue
-        ovs = [
-            o for o in prof.pk_containment_overlaps
-            if o.left_table_id in tids or o.right_table_id in tids
-        ]
-        out.append(
-            prof.model_copy(
-                update={
-                    "tables": tables,
-                    "table_count": len(tables),
-                    "pk_containment_overlaps": ovs,
-                }
-            )
-        )
-    return out
+    return scope_profiles_for_ir(profiles, partition.scoped_ir)
 
 
 def aggregate_cluster_verdicts(
@@ -371,11 +367,19 @@ async def execute_v7_critic(
             if cid is None and cfg.frag is not None
             else scan_fragility_surface(t_ir, t_profs)
         )
-        sel, _, drop = select_decisions_for_ir(cfg.decs, t_ir, cfg.ontology, t_profs)
-        if cfg.telemetry is not None and drop > 0:
-            cfg.telemetry["decision_overflow_dropped"] = max(
-                int(cfg.telemetry.get("decision_overflow_dropped", 0)), drop
-            )
+        sel, _, drop, drop_ids = select_decisions_for_ir_with_dropped(
+            cfg.decs, t_ir, cfg.ontology, t_profs
+        )
+        if cfg.telemetry is not None:
+            if drop > 0:
+                cfg.telemetry["decision_overflow_dropped"] = max(
+                    int(cfg.telemetry.get("decision_overflow_dropped", 0)), drop
+                )
+            if drop_ids:
+                existing = list(cfg.telemetry.get("dropped_decision_ids", ()))
+                cfg.telemetry["dropped_decision_ids"] = list(
+                    dict.fromkeys([*existing, *drop_ids])
+                )
         prompt = build_v7_prompt(
             t_ir, t_rep, t_profs, cfg.ontology, modeling_preferences=cfg.prefs,
             business_context_hints=cfg.hints, guide_markdown=cfg.guide, pack_loader=cfg.loader,
@@ -417,37 +421,68 @@ async def execute_v7_critic(
         ), res
 
     ordered = sorted(parts, key=lambda p: (0 if p.has_priority_signals else 1))
+    prio_parts = [p for p in ordered if p.has_priority_signals]
+    rest_parts = [p for p in ordered if not p.has_priority_signals]
     audited: list[tuple[CriticClusterPartition, SemanticCriticVerdict]] = []
     t_sum = tok_sum = in_tok = out_tok = 0
     rep_any = False
     last_res: ModelingTurnResult | None = None
-    for part in ordered:
-        if audited and (
-            cfg.turns_offset + t_sum >= cfg.budget.max_turns
-            or cfg.tokens_offset + tok_sum >= cfg.budget.max_tokens
-        ):
-            break
+
+    async def _run_wave(wave: Sequence[CriticClusterPartition]) -> None:
+        nonlocal t_sum, tok_sum, in_tok, out_tok, rep_any, last_res
+        if not wave:
+            return
         pb = cfg.budget.model_copy(
             update={
                 "max_turns": max(1, cfg.budget.max_turns - (cfg.turns_offset + t_sum)),
                 "max_tokens": max(1, cfg.budget.max_tokens - (cfg.tokens_offset + tok_sum)),
             }
         )
-        cv, res = await _one(
-            part.scoped_ir,
-            scope_report_for_partition(report, part),
-            scope_profiles_for_partition(profiles, part),
-            pb,
-            part.cluster_id,
-            set(part.boundary_hub_names),
+        results = await asyncio.gather(
+            *(
+                _one(
+                    part.scoped_ir,
+                    scope_report_for_partition(report, part),
+                    scope_profiles_for_partition(profiles, part),
+                    pb,
+                    part.cluster_id,
+                    set(part.boundary_hub_names),
+                )
+                for part in wave
+            ),
+            return_exceptions=True,
         )
-        audited.append((part, cv))
-        t_sum += res.turns_used
-        tok_sum += res.total_tokens
-        in_tok += res.input_tokens
-        out_tok += res.output_tokens
-        rep_any = rep_any or (res.token_count_source == "reported")
-        last_res = res
+        for part, item in zip(wave, results, strict=True):
+            if isinstance(item, OpenDVError):
+                raise item
+            if isinstance(item, Exception):
+                raise OpenDVError(
+                    f"Gate V7 partition '{part.cluster_id}' failed: {type(item).__name__}: {item}",
+                    error_code=ErrorCode.AGENT_EXECUTION_FAILED,
+                    run_id=cfg.run_id,
+                ) from item
+            if isinstance(item, BaseException):
+                raise item
+            cv, res = item
+            audited.append((part, cv))
+            t_sum += res.turns_used
+            tok_sum += res.total_tokens
+            in_tok += res.input_tokens
+            out_tok += res.output_tokens
+            rep_any = rep_any or (res.token_count_source == "reported")
+            last_res = res
+
+    rem_turns_1 = max(1, cfg.budget.max_turns - cfg.turns_offset)
+    await _run_wave(prio_parts[:rem_turns_1])
+    if not (
+        audited
+        and (
+            cfg.turns_offset + t_sum >= cfg.budget.max_turns
+            or cfg.tokens_offset + tok_sum >= cfg.budget.max_tokens
+        )
+    ):
+        rem_turns_2 = max(0 if audited else 1, cfg.budget.max_turns - (cfg.turns_offset + t_sum))
+        await _run_wave(rest_parts[:rem_turns_2])
 
     agg = aggregate_cluster_verdicts(
         ir, ordered, audited, policy=cfg.policy, cross_provider_paired=cfg.paired

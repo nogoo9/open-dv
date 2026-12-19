@@ -9,6 +9,7 @@ from uuid import uuid4
 from pydantic import Field, model_validator
 
 from opendv.models.diagnostics import ClarificationQuestion, HorizonQuestion, StrictModel
+from opendv.models.merkle import DeltaSynthesisPlan
 
 GLOSSARY_AUDIT_EVENT_TYPES: Final[frozenset[str]] = frozenset(
     {
@@ -256,6 +257,8 @@ class ModelingProgressPayload(StrictModel):
     turns_used: int = Field(default=0, ge=0)
     tokens_used: int = Field(default=0, ge=0)
     decision_overflow_dropped: int = Field(default=0, ge=0)
+    dropped_decision_ids: list[str] = Field(default_factory=list)
+    delta_synthesis_plan: DeltaSynthesisPlan | None = None
     refresh_preview: bool = False
 
 

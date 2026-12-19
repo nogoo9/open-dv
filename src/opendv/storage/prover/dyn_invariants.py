@@ -38,6 +38,7 @@ def run_all_dyn_invariants(
     *,
     skip_rules: frozenset[str] = frozenset(),
     failed_ri_edges_out: dict[str, set[str]] | None = None,
+    truncated_parents: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, bool], list[dict[str, str | int | float | None]]]:
     """Evaluate all 15 docs/03 §2.1 DV-DYN-001..015 invariants against :memory: DuckDB."""
     planned_hubs, excluded_links, excluded_sats = planned_exclusion_sets(ir)
@@ -131,6 +132,8 @@ def run_all_dyn_invariants(
                 _fail("DV-DYN-002", col_l)
         if "DV-DYN-007" not in skip_rules:
             for p in lk.participants:
+                if p.hub_name in truncated_parents:
+                    continue
                 hub = hubs_by_name.get(p.hub_name)
                 if hub is None:
                     continue
@@ -181,6 +184,7 @@ def run_all_dyn_invariants(
         _fail,
         skip_rules=skip_rules,
         failed_ri_edges_out=failed_ri_edges_out,
+        truncated_parents=truncated_parents,
     )
 
     # DV-DYN-009: Zero Keys (-1, -2) and Ghost Record presence

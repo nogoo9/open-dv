@@ -3243,6 +3243,7 @@ export interface components {
              * @default 0
              */
             needs_confirmation_count: number;
+            page?: components["schemas"]["PageMeta"];
             /**
              * Staged Unaccepted Count
              * @default 0
@@ -4267,6 +4268,25 @@ export interface components {
             rationale: string;
             /** Relationship Uri */
             relationship_uri: string;
+        };
+        /**
+         * DeltaSynthesisPlan
+         * @description Dirty-slice synthesis plan identifying dirty vs carried-forward entities.
+         */
+        DeltaSynthesisPlan: {
+            /** Carried Forward Entity Names */
+            carried_forward_entity_names?: string[];
+            /** Dirty Entity Names */
+            dirty_entity_names?: string[];
+            /** Dirty Table Ids */
+            dirty_table_ids?: string[];
+            /**
+             * Full Rebuild
+             * @default false
+             */
+            full_rebuild: boolean;
+            /** Invalidated Z3 Names */
+            invalidated_z3_names?: string[];
         };
         /**
          * DoctorResponse
@@ -6085,6 +6105,17 @@ export interface components {
              * @enum {string}
              */
             classification: "REASONABLY_STABLE" | "NEEDS_STEER" | "HUMAN_REVIEW_REQUIRED";
+            /**
+             * Compaction Applied
+             * @default false
+             */
+            compaction_applied: boolean;
+            /**
+             * Entity Coverage Ratio
+             * @description Weighted ratio of audited fragility stars over total fragility stars.
+             * @default 1
+             */
+            entity_coverage_ratio: number;
             /** Evaluated Ir Sha256 */
             evaluated_ir_sha256?: string | null;
             /** Promoted Constraints */
@@ -6962,6 +6993,10 @@ export interface components {
              * @default 0
              */
             decision_overflow_dropped: number;
+            /** @default null */
+            delta_synthesis_plan: components["schemas"]["DeltaSynthesisPlan"] | null;
+            /** Dropped Decision Ids */
+            dropped_decision_ids?: string[];
             /**
              * Energy E
              * @default null
@@ -7071,8 +7106,18 @@ export interface components {
             base_revision_id?: string | null;
             /** Confirmed Exclusions */
             confirmed_exclusions?: components["schemas"]["ColumnExclusionSpec"][];
+            /** Limit */
+            limit?: number | null;
+            /** Offset */
+            offset?: number | null;
             /** Operations */
             operations?: (components["schemas"]["AddConcept-Input"] | components["schemas"]["AddAttribute-Input"] | components["schemas"]["AddRelationship-Input"] | components["schemas"]["AddEnumeration"] | components["schemas"]["AddEnumerationCode"] | components["schemas"]["AddSynonym"] | components["schemas"]["AddExternalMapping-Input"] | components["schemas"]["SetParentConcept"] | components["schemas"]["SetDescription"] | components["schemas"]["SetConceptKeyAuthority"] | components["schemas"]["SetConceptGovernanceTags"] | components["schemas"]["UpdateAttributeMetadata-Input"] | components["schemas"]["AddTableBinding"] | components["schemas"]["AddSourceCitation"] | components["schemas"]["AddMcpEvidence"] | components["schemas"]["AddKeyAuthorityPattern"] | components["schemas"]["ReparentConcept"] | components["schemas"]["ClearParentConcept"] | components["schemas"]["DeleteConcept"] | components["schemas"]["RenameConcept"] | components["schemas"]["RemoveAttribute"] | components["schemas"]["RemoveExternalMapping"] | components["schemas"]["RemoveSynonym"] | components["schemas"]["DeleteRelationship"] | components["schemas"]["DeleteEnumeration"] | components["schemas"]["RemoveEnumerationCode"] | components["schemas"]["ChangeDomainNamespace"] | components["schemas"]["ReviseDescription"] | components["schemas"]["RepinExternalMapping"] | components["schemas"]["RemoveTableBinding"] | components["schemas"]["RemoveSourceCitation"] | components["schemas"]["RemoveMcpEvidence"] | components["schemas"]["RemoveKeyAuthorityPattern"] | components["schemas"]["UpdateRelationshipMetadata"] | components["schemas"]["UpdateEnumerationMetadata"] | components["schemas"]["RescoreExternalMapping-Input"])[] | null;
+            /** Search */
+            search?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Table Id */
+            table_id?: string | null;
             /** Yaml Text */
             yaml_text?: string | null;
         };
@@ -9605,6 +9650,8 @@ export interface components {
          * @description Request payload for POST /api/v1/projects/{id}/sources.
          */
         SourceAttachReq: {
+            /** Exclude Patterns */
+            exclude_patterns?: string[];
             /**
              * Include Catalog Comments
              * @default true
@@ -9623,10 +9670,14 @@ export interface components {
             profile_timeout_seconds: number;
             /** Secret Refs */
             secret_refs?: string[];
+            /** Select Patterns */
+            select_patterns?: string[];
             /** Selected Tables */
             selected_tables?: string[] | null;
             /** Sidecar Paths */
             sidecar_paths?: string[];
+            /** Tables Manifest Path */
+            tables_manifest_path?: string | null;
             /** Uri Or Filename */
             uri_or_filename: string;
             /** Wave Id */
@@ -9659,6 +9710,8 @@ export interface components {
          * @description Request payload for POST /api/v1/sources/inspect.
          */
         SourceInspectReq: {
+            /** Exclude Patterns */
+            exclude_patterns?: string[];
             /** Kind */
             kind: string;
             /** Options */
@@ -9667,6 +9720,10 @@ export interface components {
             };
             /** Secret Refs */
             secret_refs?: string[];
+            /** Select Patterns */
+            select_patterns?: string[];
+            /** Tables Manifest Path */
+            tables_manifest_path?: string | null;
             /** Uri Or Path */
             uri_or_path: string;
         };
@@ -9721,6 +9778,8 @@ export interface components {
          * @description Request payload for JSON PATCH /api/v1/projects/{id}/sources/{sid}.
          */
         SourceReattachReq: {
+            /** Exclude Patterns */
+            exclude_patterns?: string[];
             /**
              * Options
              * @default null
@@ -9733,11 +9792,18 @@ export interface components {
              * @default null
              */
             secret_refs: string[] | null;
+            /** Select Patterns */
+            select_patterns?: string[];
             /**
              * Selected Tables
              * @default null
              */
             selected_tables: string[] | null;
+            /**
+             * Tables Manifest Path
+             * @default null
+             */
+            tables_manifest_path: string | null;
             /**
              * Uri Or Filename
              * @default null
@@ -10831,6 +10897,11 @@ export interface components {
                 };
             } | null;
             /**
+             * Full Rebuild
+             * @default false
+             */
+            full_rebuild: boolean;
+            /**
              * Interrupts Mode
              * @default auto
              * @enum {string}
@@ -10864,9 +10935,13 @@ export interface components {
          * @description Paginated Data Vault entity catalog response.
          */
         VaultEntitiesPageResp: {
+            /** Default Lod Center */
+            default_lod_center?: string | null;
             freshness: components["schemas"]["FreshnessEnvelope"];
             /** Items */
             items: components["schemas"]["VaultEntitySummary"][];
+            /** Lod Edges */
+            lod_edges?: components["schemas"]["LineageEdgeSpec"][];
             page: components["schemas"]["PageMeta"];
         };
         /**
@@ -10905,6 +10980,11 @@ export interface components {
         VaultEntitySummary: {
             /** Col Count */
             col_count: number;
+            /**
+             * Deg In
+             * @default 0
+             */
+            deg_in: number;
             /**
              * Dv Role
              * @enum {string}
@@ -11076,10 +11156,35 @@ export interface components {
          * @description Rule Scorecard combining live symbolic V1-V5/V6b checks with runtime V6 results.
          */
         VaultScorecardResp: {
+            /**
+             * Carried Forward Cq Count
+             * @default 0
+             */
+            carried_forward_cq_count: number;
             /** Checks */
             checks: components["schemas"]["ScorecardCheckRow"][];
+            /** Cq Coverage Counts */
+            cq_coverage_counts?: {
+                [key: string]: number;
+            };
+            /**
+             * Deferred Estate Cq Count
+             * @default 0
+             */
+            deferred_estate_cq_count: number;
             freshness: components["schemas"]["FreshnessEnvelope"];
             page: components["schemas"]["PageMeta"];
+            /**
+             * Proof Scope
+             * @default FULL_LOCAL
+             * @enum {string}
+             */
+            proof_scope: "FULL_LOCAL" | "DELTA_SUBGRAPH" | "ESTATE_WAREHOUSE_PUSHDOWN";
+            /**
+             * Proved Cq Count
+             * @default 0
+             */
+            proved_cq_count: number;
             /** Summary Counts */
             summary_counts: {
                 [key: string]: number;
@@ -12331,6 +12436,12 @@ export interface operations {
         parameters: {
             query?: {
                 wave_id?: string | null;
+                table_id?: string | null;
+                status?: string | null;
+                search?: string | null;
+                limit?: number;
+                offset?: number;
+                max_inline_bytes?: number;
             };
             header?: never;
             path: {
@@ -12364,6 +12475,12 @@ export interface operations {
         parameters: {
             query?: {
                 wave_id?: string | null;
+                table_id?: string | null;
+                status?: string | null;
+                search?: string | null;
+                limit?: number | null;
+                offset?: number | null;
+                max_inline_bytes?: number;
             };
             header?: never;
             path: {
@@ -13481,6 +13598,7 @@ export interface operations {
                 limit?: number;
                 offset?: number;
                 focus_entity?: string | null;
+                max_inline_bytes?: number;
             };
             header?: never;
             path: {
@@ -14273,6 +14391,8 @@ export interface operations {
                 cluster?: string | null;
                 q?: string | null;
                 wave_only?: boolean;
+                lod_center?: string | null;
+                lod_hops?: number;
                 limit?: number;
                 offset?: number;
             };
@@ -14378,6 +14498,7 @@ export interface operations {
         parameters: {
             query?: {
                 wave_id?: string | null;
+                max_inline_bytes?: number;
             };
             header?: never;
             path: {

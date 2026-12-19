@@ -193,8 +193,18 @@ def _map_sql_type_simple(sql_type: str) -> str | dict[str, Any]:
 def _default_vault_ir_builder(req: Any, *, sharded: bool) -> dict[str, Any]:
     """Synthesize a V1-V6 compliant DraftVaultIR or DraftShardIR from `build_ship_vault_prompt`."""
     raw_prompt = getattr(req, "prompt", "")
-    first_line = raw_prompt.split("\n", 1)[0].strip()
-    payload = json.loads(first_line) if first_line.startswith("{") else {}
+    payload: dict[str, Any] = {}
+    for raw_line in raw_prompt.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            candidate = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(candidate, dict) and ("project_id" in candidate or "tables" in candidate):
+            payload = candidate
+            break
 
     project_id = str(payload.get("project_id") or "proj")
     wave_number = int(payload.get("wave_number") or 1)

@@ -96,6 +96,7 @@ def check_satellite_invariants(
     *,
     skip_rules: frozenset[str] = frozenset(),
     failed_ri_edges_out: dict[str, set[str]] | None = None,
+    truncated_parents: frozenset[str] = frozenset(),
 ) -> None:
     """Evaluate DV-DYN-004, 005, 006, 008, 011, 013 across all non-planned Satellites."""
     _, _, excluded_sats = planned_exclusion_sets(ir)
@@ -160,7 +161,10 @@ def check_satellite_invariants(
         # DV-DYN-006: Sat-to-Parent RI
         p_ent_h = hubs_by_name.get(sat.parent_name)
         p_ent_l = links_by_name.get(sat.parent_name)
-        if "DV-DYN-006" not in skip_rules:
+        p_ent = p_ent_h or p_ent_l
+        p_tids = {sb.table_id for sb in p_ent.source_bindings} if p_ent is not None else set()
+        p_cross_slice = sat.parent_name in truncated_parents and sat.source_table_id not in p_tids
+        if "DV-DYN-006" not in skip_rules and not p_cross_slice:
             if p_ent_h is not None:
                 pf, pk_c = (
                     qualify_name(p_ent_h.zone_id, p_ent_h.hub_name, aliases),

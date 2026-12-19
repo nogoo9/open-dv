@@ -93,9 +93,32 @@ def compute_wave_input_provenance(
     pending_writes: Sequence[ArtifactWriteOp] = (),
 ) -> InputProvenance:
     """Compute InputProvenance for target_wave_id including pending same-changeset writes."""
-    all_arts = list_all_project_artifacts(
-        project_service, view.project_id, is_active_only=False, include_payload=True
+    all_meta = list_all_project_artifacts(
+        project_service, view.project_id, is_active_only=False, include_payload=False
     )
+    has_ocr = any(a.kind == ArtifactKind.OCR_RECEIPT for a in all_meta)
+    need_payload_ids = {
+        a.revision_id
+        for a in all_meta
+        if a.kind == ArtifactKind.OCR_RECEIPT
+        or (
+            a.is_active
+            and (
+                a.kind in (ArtifactKind.MODELING_DECISION, ArtifactKind.PROJECT_GLOSSARY)
+                or (has_ocr and a.kind == ArtifactKind.DOCUMENT_MAP)
+            )
+        )
+    }
+    # Hydrate only the active/receipt kinds inspected by build_input_provenance();
+    # historical VAULT_IR/SOURCE_PROFILE/ONTOLOGY blobs stay unhydrated across waves.
+    all_arts = [
+        project_service.get_artifact(
+            view.project_id, revision_id=a.revision_id, include_payload=True
+        )
+        if a.revision_id in need_payload_ids
+        else a
+        for a in all_meta
+    ]
     now_iso = utc_now_iso()
     pending_envs: list[ArtifactEnvelope] = []
     for op in pending_writes:

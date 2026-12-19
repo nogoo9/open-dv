@@ -3895,6 +3895,9 @@
             "title": "Needs Confirmation Count",
             "type": "integer"
           },
+          "page": {
+            "$ref": "#/components/schemas/PageMeta"
+          },
           "staged_unaccepted_count": {
             "default": 0,
             "minimum": 0.0,
@@ -6312,6 +6315,47 @@
           "relationship_uri"
         ],
         "title": "DeleteRelationship",
+        "type": "object"
+      },
+      "DeltaSynthesisPlan": {
+        "additionalProperties": false,
+        "description": "Dirty-slice synthesis plan identifying dirty vs carried-forward entities.",
+        "properties": {
+          "carried_forward_entity_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Carried Forward Entity Names",
+            "type": "array"
+          },
+          "dirty_entity_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dirty Entity Names",
+            "type": "array"
+          },
+          "dirty_table_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dirty Table Ids",
+            "type": "array"
+          },
+          "full_rebuild": {
+            "default": false,
+            "title": "Full Rebuild",
+            "type": "boolean"
+          },
+          "invalidated_z3_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Invalidated Z3 Names",
+            "type": "array"
+          }
+        },
+        "title": "DeltaSynthesisPlan",
         "type": "object"
       },
       "DoctorResponse": {
@@ -10518,6 +10562,19 @@
             "title": "Classification",
             "type": "string"
           },
+          "compaction_applied": {
+            "default": false,
+            "title": "Compaction Applied",
+            "type": "boolean"
+          },
+          "entity_coverage_ratio": {
+            "default": 1.0,
+            "description": "Weighted ratio of audited fragility stars over total fragility stars.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Entity Coverage Ratio",
+            "type": "number"
+          },
           "evaluated_ir_sha256": {
             "anyOf": [
               {
@@ -12994,6 +13051,24 @@
             "title": "Decision Overflow Dropped",
             "type": "integer"
           },
+          "delta_synthesis_plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeltaSynthesisPlan"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "dropped_decision_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dropped Decision Ids",
+            "type": "array"
+          },
           "energy_e": {
             "anyOf": [
               {
@@ -13243,6 +13318,31 @@
             "title": "Confirmed Exclusions",
             "type": "array"
           },
+          "limit": {
+            "anyOf": [
+              {
+                "maximum": 200.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offset"
+          },
           "operations": {
             "anyOf": [
               {
@@ -13406,6 +13506,39 @@
               }
             ],
             "title": "Operations"
+          },
+          "search": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "table_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Table Id"
           },
           "yaml_text": {
             "anyOf": [
@@ -20067,6 +20200,13 @@
         "additionalProperties": false,
         "description": "Request payload for POST /api/v1/projects/{id}/sources.",
         "properties": {
+          "exclude_patterns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Exclude Patterns",
+            "type": "array"
+          },
           "include_catalog_comments": {
             "default": true,
             "title": "Include Catalog Comments",
@@ -20106,6 +20246,13 @@
             "title": "Secret Refs",
             "type": "array"
           },
+          "select_patterns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Select Patterns",
+            "type": "array"
+          },
           "selected_tables": {
             "anyOf": [
               {
@@ -20126,6 +20273,17 @@
             },
             "title": "Sidecar Paths",
             "type": "array"
+          },
+          "tables_manifest_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tables Manifest Path"
           },
           "uri_or_filename": {
             "title": "Uri Or Filename",
@@ -20232,6 +20390,13 @@
         "additionalProperties": false,
         "description": "Request payload for POST /api/v1/sources/inspect.",
         "properties": {
+          "exclude_patterns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Exclude Patterns",
+            "type": "array"
+          },
           "kind": {
             "title": "Kind",
             "type": "string"
@@ -20259,6 +20424,24 @@
             },
             "title": "Secret Refs",
             "type": "array"
+          },
+          "select_patterns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Select Patterns",
+            "type": "array"
+          },
+          "tables_manifest_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tables Manifest Path"
           },
           "uri_or_path": {
             "title": "Uri Or Path",
@@ -20346,6 +20529,13 @@
         "additionalProperties": false,
         "description": "Request payload for JSON PATCH /api/v1/projects/{id}/sources/{sid}.",
         "properties": {
+          "exclude_patterns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Exclude Patterns",
+            "type": "array"
+          },
           "options": {
             "anyOf": [
               {
@@ -20386,6 +20576,13 @@
             "default": null,
             "title": "Secret Refs"
           },
+          "select_patterns": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Select Patterns",
+            "type": "array"
+          },
           "selected_tables": {
             "anyOf": [
               {
@@ -20400,6 +20597,18 @@
             ],
             "default": null,
             "title": "Selected Tables"
+          },
+          "tables_manifest_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tables Manifest Path"
           },
           "uri_or_filename": {
             "anyOf": [
@@ -23372,6 +23581,11 @@
             ],
             "title": "Fk Turnover By Table"
           },
+          "full_rebuild": {
+            "default": false,
+            "title": "Full Rebuild",
+            "type": "boolean"
+          },
           "interrupts_mode": {
             "default": "auto",
             "enum": [
@@ -23475,6 +23689,17 @@
         "additionalProperties": false,
         "description": "Paginated Data Vault entity catalog response.",
         "properties": {
+          "default_lod_center": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Lod Center"
+          },
           "freshness": {
             "$ref": "#/components/schemas/FreshnessEnvelope"
           },
@@ -23483,6 +23708,13 @@
               "$ref": "#/components/schemas/VaultEntitySummary"
             },
             "title": "Items",
+            "type": "array"
+          },
+          "lod_edges": {
+            "items": {
+              "$ref": "#/components/schemas/LineageEdgeSpec"
+            },
+            "title": "Lod Edges",
             "type": "array"
           },
           "page": {
@@ -23579,6 +23811,12 @@
           "col_count": {
             "minimum": 0.0,
             "title": "Col Count",
+            "type": "integer"
+          },
+          "deg_in": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Deg In",
             "type": "integer"
           },
           "dv_role": {
@@ -24068,6 +24306,12 @@
         "additionalProperties": false,
         "description": "Rule Scorecard combining live symbolic V1-V5/V6b checks with runtime V6 results.",
         "properties": {
+          "carried_forward_cq_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Carried Forward Cq Count",
+            "type": "integer"
+          },
           "checks": {
             "items": {
               "$ref": "#/components/schemas/ScorecardCheckRow"
@@ -24075,11 +24319,40 @@
             "title": "Checks",
             "type": "array"
           },
+          "cq_coverage_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Cq Coverage Counts",
+            "type": "object"
+          },
+          "deferred_estate_cq_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Deferred Estate Cq Count",
+            "type": "integer"
+          },
           "freshness": {
             "$ref": "#/components/schemas/FreshnessEnvelope"
           },
           "page": {
             "$ref": "#/components/schemas/PageMeta"
+          },
+          "proof_scope": {
+            "default": "FULL_LOCAL",
+            "enum": [
+              "FULL_LOCAL",
+              "DELTA_SUBGRAPH",
+              "ESTATE_WAREHOUSE_PUSHDOWN"
+            ],
+            "title": "Proof Scope",
+            "type": "string"
+          },
+          "proved_cq_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Proved Cq Count",
+            "type": "integer"
           },
           "summary_counts": {
             "additionalProperties": {
@@ -26408,6 +26681,89 @@
               ],
               "title": "Wave Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "table_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Table Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_inline_bytes",
+            "required": false,
+            "schema": {
+              "default": 262144,
+              "maximum": 16777204,
+              "minimum": 1024,
+              "title": "Max Inline Bytes",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -26460,6 +26816,101 @@
                 }
               ],
               "title": "Wave Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "table_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Table Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 200,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Offset"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_inline_bytes",
+            "required": false,
+            "schema": {
+              "default": 262144,
+              "maximum": 16777204,
+              "minimum": 1024,
+              "title": "Max Inline Bytes",
+              "type": "integer"
             }
           }
         ],
@@ -28428,6 +28879,18 @@
               ],
               "title": "Focus Entity"
             }
+          },
+          {
+            "in": "query",
+            "name": "max_inline_bytes",
+            "required": false,
+            "schema": {
+              "default": 262144,
+              "maximum": 16777204,
+              "minimum": 1024,
+              "title": "Max Inline Bytes",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -29822,6 +30285,34 @@
           },
           {
             "in": "query",
+            "name": "lod_center",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lod Center"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lod_hops",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 3,
+              "minimum": 1,
+              "title": "Lod Hops",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -30020,6 +30511,18 @@
                 }
               ],
               "title": "Wave Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_inline_bytes",
+            "required": false,
+            "schema": {
+              "default": 262144,
+              "maximum": 16777204,
+              "minimum": 1024,
+              "title": "Max Inline Bytes",
+              "type": "integer"
             }
           }
         ],

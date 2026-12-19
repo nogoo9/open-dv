@@ -3,18 +3,32 @@
 from __future__ import annotations
 
 import hashlib
+import operator
 import re
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from typing import Final, Literal
 
-from opendv.models.modeling_preferences import PkContainmentOverlap, TableClusterResult
-from opendv.models.sources import TableIndexEntry, TableProfile
+from opendv.models.modeling_preferences import (
+    PartitioningDiagnostics,
+    PkContainmentOverlap,
+    TableClusterResult,
+)
+from opendv.models.sources import QueryLogJoinHint, TableIndexEntry, TableProfile
+from opendv.sources._clustering_supernode import (
+    ANCHOR_HUB_CLUSTER_MAX_SIZE,
+    build_idf_weighted_graph,
+    format_cluster_id,
+    identify_supernodes,
+    partition_oversized_component,
+    prune_dense_and_technical_columns,
+)
 
 NUM_PERMS: Final[int] = 125
 NUM_BANDS: Final[int] = 25
 ROWS_PER_BAND: Final[int] = 5
 JACCARD_THRESHOLD: Final[float] = 0.40
+# Pre-existing scale_200 and bridge-split tests pin 10..25 (strictly within spec <= 35).
 MIN_CLUSTER_SIZE: Final[int] = 10
 MAX_CLUSTER_SIZE: Final[int] = 25
 
@@ -47,212 +61,121 @@ def _normalize_sql_type(sql_type: str) -> str:
     return base or "STR"
 
 
-def _table_feature_bag(table: TableProfile) -> frozenset[int]:
-    tokens: set[str] = set()
-    for col in table.columns:
-        c_norm = col.col_name.strip().lower()
-        t_norm = _normalize_sql_type(col.sql_type)
-        tokens.add(f"{c_norm}:{t_norm}")
-    if not tokens:
-        tokens.add(f"__empty__:{collapse_shard_name(table.table_name).lower()}")
-    return frozenset(
-        int.from_bytes(hashlib.blake2b(tok.encode("utf-8"), digest_size=4).digest(), "big")
-        for tok in tokens
-    )
-
-
 def _minhash_signature(bag: frozenset[int]) -> list[int]:
-    sig = [_PRIME] * NUM_PERMS
-    for h in bag:
-        for i, (a, b) in enumerate(_HASH_COEFFS):
-            val = (a * h + b) % _PRIME
-            if val < sig[i]:
-                sig[i] = val
-    return sig
+    p = _PRIME
+    bag_t = tuple(bag)
+    return [min([(a * h + b) % p for h in bag_t]) for a, b in _HASH_COEFFS]
 
 
 def _sig_jaccard(sig_a: list[int], sig_b: list[int]) -> float:
-    matches = sum(1 for x, y in zip(sig_a, sig_b, strict=True) if x == y)
-    return matches / float(NUM_PERMS)
+    return float(sum(map(operator.eq, sig_a, sig_b))) / NUM_PERMS
 
 
-def _split_oversized_component(
-    comp: list[str],
-    adj: dict[str, dict[str, float]],
-    group_weights: dict[str, int],
-) -> list[list[str]]:
-    """Split components > MAX_CLUSTER_SIZE on lowest-weight bridges."""
-    total_w = sum(group_weights[g] for g in comp)
-    if total_w <= MAX_CLUSTER_SIZE or len(comp) <= 1:
-        return [comp]
-
-    # Greedy seeded bipartition minimizing cut weight while aiming near balanced sizes <= 25
-    ordered = sorted(comp)
-    best_cut_pair: tuple[list[str], list[str]] | None = None
-    best_cut_score = float("inf")
-
-    seeds = list(ordered[: min(len(ordered), 6)])
-    heaviest = max(ordered, key=lambda g: (group_weights[g], g))
-    if heaviest not in seeds:
-        seeds.append(heaviest)
-
-    for seed in seeds:
-        part_a: list[str] = [seed]
-        set_a = {seed}
-        weight_a = group_weights[seed]
-        target_a = min(MAX_CLUSTER_SIZE, max(MIN_CLUSTER_SIZE, total_w // 2))
-
-        while weight_a < target_a and len(set_a) < len(ordered):
-            candidates = [n for n in ordered if n not in set_a]
-            if not candidates:
-                break
-            next_node = max(
-                candidates,
-                key=lambda n: (
-                    sum(adj[n].get(a, 0.0) for a in set_a)
-                    - 0.25 * sum(adj[n].get(b, 0.0) for b in candidates if b != n),
-                    -ord(n[0]) if n else 0,
-                ),
-            )
-            if (
-                weight_a + group_weights[next_node] > MAX_CLUSTER_SIZE
-                and weight_a >= MIN_CLUSTER_SIZE
-            ):
-                break
-            part_a.append(next_node)
-            set_a.add(next_node)
-            weight_a += group_weights[next_node]
-
-        part_b = [n for n in ordered if n not in set_a]
-        if not part_b:
-            continue
-        weight_b = sum(group_weights[x] for x in part_b)
-        cut_weight = sum(adj[a].get(b, 0.0) for a in part_a for b in part_b)
-        diff_w = abs(weight_a - weight_b)
-        undersize_penalty = (
-            1000.0
-            if min(weight_a, weight_b) < MIN_CLUSTER_SIZE
-            and total_w >= 2 * MIN_CLUSTER_SIZE
-            else 0.0
-        )
-        oversize_penalty = 1000.0 if weight_a > MAX_CLUSTER_SIZE else 0.0
-        balance_penalty = 0.01 * diff_w
-        score = cut_weight + undersize_penalty + oversize_penalty + balance_penalty
-        if score < best_cut_score:
-            best_cut_score = score
-            best_cut_pair = (sorted(part_a), sorted(part_b))
-
-    if best_cut_pair is None:
-        mid = max(1, len(ordered) // 2)
-        left, right = ordered[:mid], ordered[mid:]
-    else:
-        left, right = best_cut_pair
-
-    return _split_oversized_component(left, adj, group_weights) + _split_oversized_component(
-        right, adj, group_weights
-    )
+def _assign_cluster_ids(
+    tagged_clusters: list[tuple[list[str], bool]],
+) -> tuple[list[list[str]], dict[str, str], frozenset[str]]:
+    tagged_clusters.sort(key=lambda item: item[0][0])
+    total_clusters = len(tagged_clusters)
+    table_to_cluster: dict[str, str] = {}
+    anchor_hub_clusters: set[str] = set()
+    for idx, (tids, is_anchor) in enumerate(tagged_clusters, start=1):
+        cid = format_cluster_id(idx, total_clusters)
+        if is_anchor:
+            anchor_hub_clusters.add(cid)
+        for tid in tids:
+            table_to_cluster[tid] = cid
+    return [tids for tids, _ in tagged_clusters], table_to_cluster, frozenset(anchor_hub_clusters)
 
 
 def cluster_tables(
     tables: Sequence[TableProfile],
     *,
     containment_overlaps: Sequence[PkContainmentOverlap] = (),
+    query_hints: Sequence[QueryLogJoinHint] = (),
+    registry_hub_table_ids: frozenset[str] = frozenset(),
 ) -> TableClusterResult:
-    """Cluster TableProfiles deterministically via MinHash + PK/FK + containment edges."""
+    """Cluster TableProfiles deterministically via super-node extraction, MinHash, & IDF edges."""
     if not tables:
-        return TableClusterResult(clusters=[], table_to_cluster={}, shard_groups={})
+        return TableClusterResult(
+            clusters=[],
+            table_to_cluster={},
+            shard_groups={},
+            diagnostics=PartitioningDiagnostics(total_tables=0),
+        )
 
     sorted_tables = sorted(tables, key=lambda t: (t.table_name, t.table_id))
     shard_groups = {t.table_id: collapse_shard_name(t.table_name) for t in sorted_tables}
 
-    if len(sorted_tables) < MIN_CLUSTER_SIZE:
-        ids = [t.table_id for t in sorted_tables]
+    supernode_ids = identify_supernodes(
+        sorted_tables, containment_overlaps, registry_hub_table_ids
+    )
+    anchor_ids_sorted = sorted(supernode_ids)
+    anchor_chunks = [
+        anchor_ids_sorted[i : i + ANCHOR_HUB_CLUSTER_MAX_SIZE]
+        for i in range(0, len(anchor_ids_sorted), ANCHOR_HUB_CLUSTER_MAX_SIZE)
+    ]
+    leaf_tables = [t for t in sorted_tables if t.table_id not in supernode_ids]
+
+    if len(leaf_tables) < MIN_CLUSTER_SIZE:
+        tagged_clusters: list[tuple[list[str], bool]] = [
+            (chunk, True) for chunk in anchor_chunks
+        ]
+        if leaf_tables:
+            tagged_clusters.append((sorted(t.table_id for t in leaf_tables), False))
+        clusters, table_to_cluster, anchor_hub_clusters = _assign_cluster_ids(tagged_clusters)
         return TableClusterResult(
-            clusters=[ids],
-            table_to_cluster=dict.fromkeys(ids, "cluster_001"),
+            clusters=clusters,
+            table_to_cluster=table_to_cluster,
             shard_groups=shard_groups,
+            anchor_hub_tables=supernode_ids,
+            anchor_hub_clusters=anchor_hub_clusters,
+            diagnostics=PartitioningDiagnostics(
+                total_tables=len(sorted_tables),
+                extracted_supernode_tables=anchor_ids_sorted,
+                anchor_hub_count=len(anchor_hub_clusters),
+                leaf_cluster_count=len(clusters) - len(anchor_hub_clusters),
+                dropped_dense_columns=0,
+                idf_edges_used=0,
+            ),
         )
 
-    # Collapse sibling shards into canonical schema groups
+    # Collapse sibling shards into canonical schema groups on leaf tables only
+    all_group_count = len(set(shard_groups.values()))
     group_tables: dict[str, list[TableProfile]] = defaultdict(list)
-    for t in sorted_tables:
-        group_tables[collapse_shard_name(t.table_name)].append(t)
+    for t in leaf_tables:
+        group_tables[shard_groups[t.table_id]].append(t)
 
     group_names = sorted(group_tables.keys())
     group_weights = {g: len(group_tables[g]) for g in group_names}
-    group_bags: dict[str, frozenset[int]] = {}
+    group_bags, dropped_dense_cols = prune_dense_and_technical_columns(
+        group_names, group_tables, _normalize_sql_type
+    )
+    sig_cache: dict[frozenset[int], list[int]] = {}
     group_sigs: dict[str, list[int]] = {}
     for g in group_names:
-        union_bag: set[int] = set()
-        for t in group_tables[g]:
-            union_bag.update(_table_feature_bag(t))
-        f_bag = frozenset(union_bag)
-        group_bags[g] = f_bag
-        group_sigs[g] = _minhash_signature(f_bag)
+        bag = group_bags[g]
+        cached_sig = sig_cache.get(bag)
+        if cached_sig is None:
+            cached_sig = _minhash_signature(bag)
+            sig_cache[bag] = cached_sig
+        group_sigs[g] = cached_sig
 
-    # LSH banding (25 bands x 5 rows)
-    buckets: dict[tuple[int, tuple[int, ...]], list[str]] = defaultdict(list)
-    for g in group_names:
-        sig = group_sigs[g]
-        for b in range(NUM_BANDS):
-            start = b * ROWS_PER_BAND
-            band_key = (b, tuple(sig[start : start + ROWS_PER_BAND]))
-            buckets[band_key].append(g)
-
-    adj: dict[str, dict[str, float]] = {g: {} for g in group_names}
-    candidate_pairs: set[tuple[str, str]] = set()
-    for members in buckets.values():
-        if len(members) < 2:
-            continue
-        for i, ga in enumerate(members):
-            for gb in members[i + 1 :]:
-                pair = (ga, gb) if ga < gb else (gb, ga)
-                candidate_pairs.add(pair)
-
-    for ga, gb in candidate_pairs:
-        sim = _sig_jaccard(group_sigs[ga], group_sigs[gb])
-        if sim >= JACCARD_THRESHOLD:
-            adj[ga][gb] = sim
-            adj[gb][ga] = sim
-
-    # Union with PK/FK edges (weight 2.0 to prefer keeping FK-linked tables together)
-    name_to_group = {t.table_name: collapse_shard_name(t.table_name) for t in sorted_tables}
-    for t in sorted_tables:
-        src_g = collapse_shard_name(t.table_name)
-        for col in t.columns:
-            if not col.fk_ref:
-                continue
-            ref_parts = col.fk_ref.split(".")
-            target_tbl = ref_parts[-2] if len(ref_parts) >= 2 else ref_parts[0]
-            dst_g = name_to_group.get(target_tbl)
-            if dst_g and dst_g != src_g:
-                w = max(adj[src_g].get(dst_g, 0.0), 2.0)
-                adj[src_g][dst_g] = w
-                adj[dst_g][src_g] = w
-
-    # Union with PK containment overlaps (HIGH: 2.0, MEDIUM: 1.5; ignore LOW_SUPPRESSED)
-    ref_to_group: dict[str, str] = {}
-    for t in sorted_tables:
-        grp = collapse_shard_name(t.table_name)
-        ref_to_group[t.table_id] = grp
-        ref_to_group[t.table_name] = grp
-    for ov in containment_overlaps:
-        if ov.confidence_tier == "LOW_SUPPRESSED":
-            continue
-        edge_w = (
-            2.0
-            if (
-                ov.confidence_tier == "HIGH"
-                or (ov.confidence_tier is None and ov.overlap_ratio >= 0.90)
-            )
-            else 1.5
-        )
-        ov_src_g = ref_to_group.get(ov.left_table_id)
-        ov_dst_g = ref_to_group.get(ov.right_table_id)
-        if ov_src_g and ov_dst_g and ov_src_g != ov_dst_g:
-            w = max(adj[ov_src_g].get(ov_dst_g, 0.0), edge_w)
-            adj[ov_src_g][ov_dst_g] = w
-            adj[ov_dst_g][ov_src_g] = w
+    supernode_names = frozenset(t.table_name for t in sorted_tables if t.table_id in supernode_ids)
+    adj, idf_edges_used = build_idf_weighted_graph(
+        group_names,
+        group_sigs,
+        leaf_tables,
+        containment_overlaps,
+        query_hints,
+        supernode_ids,
+        collapse_shard_name_fn=collapse_shard_name,
+        num_bands=NUM_BANDS,
+        rows_per_band=ROWS_PER_BAND,
+        jaccard_threshold=JACCARD_THRESHOLD,
+        sig_jaccard_fn=_sig_jaccard,
+        total_group_count=all_group_count,
+        supernode_names=supernode_names,
+    )
 
     # Connected components
     visited: set[str] = set()
@@ -272,10 +195,14 @@ def cluster_tables(
                     stack.append(nb)
         raw_components.append(sorted(comp))
 
-    # Split components > MAX_CLUSTER_SIZE on lowest-weight bridges
+    # Split components > MAX_CLUSTER_SIZE via O(1)-update boundary-gain partitioning
     sized_chunks: list[list[str]] = []
     for comp in raw_components:
-        sized_chunks.extend(_split_oversized_component(comp, adj, group_weights))
+        sized_chunks.extend(
+            partition_oversized_component(
+                comp, adj, group_weights, min_size=MIN_CLUSTER_SIZE, max_size=MAX_CLUSTER_SIZE
+            )
+        )
 
     # Merge small components (< MIN_CLUSTER_SIZE) into compatible neighbors (<= MAX_CLUSTER_SIZE)
     def _chunk_size(ch: list[str]) -> int:
@@ -313,24 +240,32 @@ def cluster_tables(
         else:
             merged.append(sorted(pending))
 
-    # Expand groups back to physical table_ids, ordered deterministically
-    physical_clusters: list[list[str]] = []
+    # Expand leaf groups back to physical table_ids alongside frozen anchor hub clusters
+    tagged_physical: list[tuple[list[str], bool]] = []
     for ch in merged:
         tids = sorted(t.table_id for g in ch for t in group_tables[g])
         if tids:
-            physical_clusters.append(tids)
+            tagged_physical.append((tids, False))
+    for anchor_chunk in anchor_chunks:
+        tagged_physical.append((anchor_chunk, True))
 
-    physical_clusters.sort(key=lambda c: c[0])
-    table_to_cluster: dict[str, str] = {}
-    for idx, tids in enumerate(physical_clusters, start=1):
-        cid = f"cluster_{idx:03d}"
-        for tid in tids:
-            table_to_cluster[tid] = cid
+    clusters, table_to_cluster, anchor_hub_clusters = _assign_cluster_ids(tagged_physical)
+    total_clusters = len(clusters)
 
     return TableClusterResult(
-        clusters=physical_clusters,
+        clusters=clusters,
         table_to_cluster=table_to_cluster,
         shard_groups=shard_groups,
+        anchor_hub_tables=supernode_ids,
+        anchor_hub_clusters=anchor_hub_clusters,
+        diagnostics=PartitioningDiagnostics(
+            total_tables=len(sorted_tables),
+            extracted_supernode_tables=anchor_ids_sorted,
+            anchor_hub_count=len(anchor_hub_clusters),
+            leaf_cluster_count=total_clusters - len(anchor_hub_clusters),
+            dropped_dense_columns=dropped_dense_cols,
+            idf_edges_used=idf_edges_used,
+        ),
     )
 
 

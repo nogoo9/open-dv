@@ -754,6 +754,66 @@
           "required": false,
           "short": null,
           "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--table-id",
+          "help": "Filter by source table_id.",
+          "name": "table_id",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--status",
+          "help": "Filter by accountability state.",
+          "name": "status",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--search",
+          "help": "Search table, column, source, or state.",
+          "name": "search",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": 50,
+          "flag": "--limit",
+          "help": "Page size (1..200).",
+          "name": "limit",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": 0,
+          "flag": "--offset",
+          "help": "Pagination offset.",
+          "name": "offset",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
+          "default": 262144,
+          "flag": "--max-inline-bytes",
+          "help": "Max inline JSON payload bytes.",
+          "name": "max_inline_bytes",
+          "required": false,
+          "short": null,
+          "type": "integer"
         }
       ],
       "path": [
@@ -4090,6 +4150,36 @@
         },
         {
           "choices": null,
+          "default": null,
+          "flag": "--select-pattern",
+          "help": "Repeatable case-insensitive fnmatch glob pattern selecting tables.",
+          "name": "select_pattern",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--exclude-pattern",
+          "help": "Repeatable case-insensitive fnmatch glob pattern excluding tables.",
+          "name": "exclude_pattern",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--tables-manifest",
+          "help": "Path to .txt or .json table manifest confined to OPENDV_WORKSPACE_ROOTS.",
+          "name": "tables_manifest",
+          "required": false,
+          "short": null,
+          "type": "path"
+        },
+        {
+          "choices": null,
           "default": 30,
           "flag": "--profile-timeout",
           "help": "",
@@ -4314,6 +4404,36 @@
           "required": false,
           "short": null,
           "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--select-pattern",
+          "help": "Repeatable case-insensitive fnmatch glob pattern selecting tables.",
+          "name": "select_pattern",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--exclude-pattern",
+          "help": "Repeatable case-insensitive fnmatch glob pattern excluding tables.",
+          "name": "exclude_pattern",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--tables-manifest",
+          "help": "Path to .txt or .json table manifest confined to OPENDV_WORKSPACE_ROOTS.",
+          "name": "tables_manifest",
+          "required": false,
+          "short": null,
+          "type": "path"
         }
       ],
       "path": [
@@ -4540,11 +4660,41 @@
           "choices": null,
           "default": null,
           "flag": "--selected-tables",
-          "help": "",
+          "help": "Comma-separated table subset (pass empty string '' to clear prior selection).",
           "name": "selected_tables",
           "required": false,
           "short": null,
           "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--select-pattern",
+          "help": "Repeatable case-insensitive fnmatch glob pattern selecting tables.",
+          "name": "select_pattern",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--exclude-pattern",
+          "help": "Repeatable case-insensitive fnmatch glob pattern excluding tables.",
+          "name": "exclude_pattern",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--tables-manifest",
+          "help": "Path to .txt or .json table manifest confined to OPENDV_WORKSPACE_ROOTS.",
+          "name": "tables_manifest",
+          "required": false,
+          "short": null,
+          "type": "path"
         },
         {
           "choices": null,
@@ -5304,6 +5454,26 @@
         },
         {
           "choices": null,
+          "default": null,
+          "flag": "--lod-center",
+          "help": "Center entity for LOD neighborhood.",
+          "name": "lod_center",
+          "required": false,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": 1,
+          "flag": "--lod-hops",
+          "help": "LOD neighborhood hop radius (1..3).",
+          "name": "lod_hops",
+          "required": false,
+          "short": null,
+          "type": "integer"
+        },
+        {
+          "choices": null,
           "default": 50,
           "flag": "--limit",
           "help": "Page size (1..200).",
@@ -5739,6 +5909,16 @@
           "required": false,
           "short": null,
           "type": "string"
+        },
+        {
+          "choices": null,
+          "default": 262144,
+          "flag": "--max-inline-bytes",
+          "help": "Max inline JSON payload bytes.",
+          "name": "max_inline_bytes",
+          "required": false,
+          "short": null,
+          "type": "integer"
         }
       ],
       "path": [

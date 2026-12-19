@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from typing import Any, Final, Literal
 
 from pydantic import Field
 from sqlglot import ErrorLevel, exp, parse
 from sqlglot.errors import ParseError, TokenError
 
-from opendv.models._pii_spans import find_pii_spans
 from opendv.models.diagnostics import StrictModel
 from opendv.models.grounding_ext import CatalogDescriptionBundle, RawDescriptionEntry
 from opendv.models.json_hasher import sha256_jcs
@@ -23,15 +22,44 @@ from opendv.models.sources import (
     SourceProfile,
     TableProfile,
 )
+from opendv.storage._query_log_ast import (
+    SchemaIdx as _SchemaIdx,
+)
+from opendv.storage._query_log_ast import (
+    cte_names as _cte_names,
+)
+from opendv.storage._query_log_ast import (
+    extract_role_alias as _extract_role_alias,
+)
+from opendv.storage._query_log_ast import (
+    has_pii as _has_pii,
+)
+from opendv.storage._query_log_ast import (
+    has_unsafe_raw_sql as _has_unsafe_raw_sql,
+)
+from opendv.storage._query_log_ast import (
+    in_scope as _in_scope,
+)
+from opendv.storage._query_log_ast import (
+    is_safe_select_ast as _is_safe_select_ast,
+)
+from opendv.storage._query_log_ast import (
+    iter_eqs as _iter_eqs,
+)
+from opendv.storage._query_log_ast import (
+    norm_ident as _norm,
+)
+from opendv.storage._query_log_ast import (
+    split_stmts as _split_stmts,
+)
+from opendv.storage._query_log_ast import (
+    strip_literals_for_mining as _strip_literals_for_mining,
+)
 
 DEFAULT_DIALECT_FALLBACKS: Final[tuple[str | None, ...]] = (
     None, "snowflake", "postgres", "oracle", "tsql", "duckdb",
 )
 _TRIVIAL_ALIAS_RE: Final[re.Pattern[str]] = re.compile(r"(?i)^(?:c|col|f|fld)_?\d+$")
-_SHORT_SYN_RE: Final[re.Pattern[str]] = re.compile(r"(?i)^[a-z]{1,2}\d*$")
-_SQL_SPLIT_RE: Final[re.Pattern[str]] = re.compile(
-    r"--[^\n]*|/\*[\s\S]*?\*/|'(?:\\.|''|[^'\\])*'|\"(?:\"\"|[^\"])*\"|`(?:``|[^`])*`|(;)"
-)
 
 _Inst = tuple[str, TableProfile, str | None]
 _ResCol = tuple[str, TableProfile, str | None, str]
@@ -50,119 +78,6 @@ class QueryLogMineResult(StrictModel):
     parsed_query_count: int = Field(0, ge=0)
     skipped_query_count: int = Field(0, ge=0)
     pii_literals_scrubbed: int = Field(0, ge=0)
-
-
-def _norm(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", text.strip().casefold()).strip("_")
-
-
-def _has_pii(text: str, col: str | None = None) -> bool:
-    return bool(
-        find_pii_spans(text, col_name=col, include_redacted_leaks=True)
-        or has_redacted_placeholder(text)
-    )
-
-
-def _extract_role_alias(table_name: str, alias: str) -> str | None:
-    cln = alias.strip().strip('"`[]')
-    if len(cln) < 3 or _SHORT_SYN_RE.fullmatch(cln) or _has_pii(cln):
-        return None
-    al = cln.casefold()
-    unq = table_name.rsplit(".", 1)[-1].strip().casefold()
-    toks = [t for t in re.split(r"[^a-z0-9]+", unq) if t]
-    sing = (
-        unq[:-3] + "y"
-        if unq.endswith("ies") and len(unq) > 3
-        else (unq[:-1] if unq.endswith("s") and len(unq) > 2 else unq)
-    )
-    if al in {unq, sing, "".join(t[0] for t in toks), *toks}:
-        return None
-    if len(al) <= 3:
-        alnum = re.sub(r"[^a-z0-9]", "", unq)
-        it = iter(alnum)
-        if alnum.startswith(al) or any(t.startswith(al) for t in toks) or all(c in it for c in al):
-            return None
-    return cln
-
-
-def _split_stmts(script: str) -> list[str]:
-    stmts, start = [], 0
-    for m in _SQL_SPLIT_RE.finditer(script):
-        if m.group(1):
-            if chunk := script[start : m.start()].strip():
-                stmts.append(chunk)
-            start = m.end()
-    if tail := script[start:].strip():
-        stmts.append(tail)
-    return stmts
-
-
-class _SchemaIdx:
-    def __init__(self, tables: Sequence[TableProfile]) -> None:
-        self.exact: dict[str, dict[str, TableProfile]] = defaultdict(dict)
-        self.unqual: dict[str, dict[str, TableProfile]] = defaultdict(dict)
-        self.cols: dict[str, dict[str, str]] = {}
-        for t in tables:
-            tn = t.table_name.strip()
-            for k in {t.table_id.casefold(), tn.casefold()}:
-                self.exact[k][t.table_id] = t
-            self.unqual[tn.rsplit(".", 1)[-1].strip().casefold()][t.table_id] = t
-            self.cols[t.table_id] = {c.col_name.casefold(): c.col_name for c in t.columns}
-
-    def resolve_table(self, tbl: exp.Table, ctes: set[str]) -> TableProfile | None:
-        name = tbl.name.strip()
-        if not name:
-            return None
-        db, cat = (tbl.db or "").strip(), (tbl.catalog or "").strip()
-        if not db and not cat and name.casefold() in ctes:
-            return None
-        for cand in (f"{cat}.{db}.{name}", f"{db}.{name}", name):
-            if not cand.startswith(".") and (m := self.exact.get(cand.casefold())):
-                return next(iter(m.values())) if len(m) == 1 else None
-        u = self.unqual.get(name.casefold(), {})
-        return next(iter(u.values())) if len(u) == 1 else None
-
-    def resolve_col(self, tbl: TableProfile, cname: str) -> str | None:
-        return self.cols.get(tbl.table_id, {}).get(cname.strip().casefold())
-
-
-def _cte_names(sel: exp.Select) -> set[str]:
-    ctes: set[str] = set()
-    cur: exp.Expr | None = sel
-    while cur is not None:
-        p = cur.parent
-        w = cur.args.get("with_") if isinstance(cur, exp.Select) else None
-        if isinstance(w, exp.With):
-            ctes.update(
-                c.alias_or_name.strip().casefold() for c in w.expressions if c.alias_or_name
-            )
-        if isinstance(cur, exp.CTE) and isinstance(p, exp.With):
-            own = cur.alias_or_name.strip().casefold() if cur.alias_or_name else ""
-            ctes.update(
-                sn for s in p.expressions
-                if (sn := s.alias_or_name.strip().casefold() if s.alias_or_name else "")
-                and sn != own
-            )
-        cur = p
-    return ctes
-
-
-def _in_scope(node: exp.Expr, root: exp.Select) -> Iterator[exp.Expr]:
-    yield node
-    for ch in node.iter_expressions():
-        if not (isinstance(ch, exp.Select) and ch is not root):
-            yield from _in_scope(ch, root)
-
-
-def _iter_eqs(node: exp.Expr) -> Iterator[exp.EQ]:
-    if isinstance(node, exp.Paren) and node.this is not None:
-        yield from _iter_eqs(node.this)
-    elif isinstance(node, exp.And):
-        for s in (node.left, node.right):
-            if s is not None:
-                yield from _iter_eqs(s)
-    elif isinstance(node, exp.EQ):
-        yield node
 
 
 def _sanitize_formula(expr: exp.Expr, dialect: str | None) -> str:
@@ -320,7 +235,6 @@ def mine_sql_query_logs(
 ) -> QueryLogMineResult:
     """Walk multi-dialect sqlglot ASTs to extract join, alias, survivorship, & metric hints."""
     entries = [sql_inputs] if isinstance(sql_inputs, str) else list(sql_inputs)
-    stmts = [s for e in entries if e and e.strip() for s in _split_stmts(e)]
     dialects = list(dict.fromkeys([dialect, *DEFAULT_DIALECT_FALLBACKS]))
     idx = _SchemaIdx(tables)
 
@@ -330,28 +244,44 @@ def mine_sql_query_logs(
     m_acc: dict[_MetKey, int] = defaultdict(int)
     parsed = skipped = pii = 0
 
-    for sql in stmts:
-        valid: list[exp.Expr] = []
-        used_d: str | None = dialect
-        for d in dialects:
-            try:
-                nodes = parse(sql, read=d, error_level=ErrorLevel.RAISE)
-            except (ParseError, TokenError, ValueError):
-                continue
-            if exprs := [n for n in nodes if n is not None and not isinstance(n, exp.Command)]:
-                valid, used_d = exprs, d
+    for entry in entries:
+        if not entry or not entry.strip():
+            continue
+        chunks = _split_stmts(entry)
+        if not chunks:
+            continue
+        entry_valid: list[tuple[list[exp.Expr], str | None]] = []
+        entry_safe = True
+        for sql in chunks:
+            if _has_unsafe_raw_sql(sql):
+                entry_safe = False
                 break
-        if not valid:
+            valid: list[exp.Expr] = []
+            used_d: str | None = dialect
+            for d in dialects:
+                try:
+                    nodes = parse(sql, read=d, error_level=ErrorLevel.RAISE)
+                except (ParseError, TokenError, ValueError):
+                    continue
+                exprs = [n for n in nodes if n is not None]
+                if exprs:
+                    if all(_is_safe_select_ast(n) for n in exprs):
+                        valid, used_d = exprs, d
+                    break
+            if not valid:
+                entry_safe = False
+                break
+            entry_valid.append((valid, used_d))
+        if not entry_safe:
             skipped += 1
             continue
-        parsed += 1
-        for st in valid:
-            pii += sum(
-                1 for lit in st.find_all(exp.Literal) if (t := str(lit.this or "")) and _has_pii(t)
-            ) + sum(
-                _process_select(sel, idx, used_d, j_acc, a_acc, s_acc, m_acc)
-                for sel in st.find_all(exp.Select)
-            )
+        for valid, used_d in entry_valid:
+            parsed += 1
+            for st in valid:
+                pii += _strip_literals_for_mining(st) + sum(
+                    _process_select(sel, idx, used_d, j_acc, a_acc, s_acc, m_acc)
+                    for sel in st.find_all(exp.Select)
+                )
 
     return QueryLogMineResult(
         join_hints=[

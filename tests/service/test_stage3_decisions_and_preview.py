@@ -235,7 +235,7 @@ def test_p2_runtime_sqlite_v2_to_v3_migration_upsert_and_purge(tmp_path: Path) -
 
 
 def test_p2_modeling_progress_payload_bounds_redaction_and_import_safety(tmp_path: Path) -> None:
-    """Verify Layer-3 import safety, <=250 cap, <=8192B truncation, omitted status, and PII scrubbing."""
+    """Verify Layer-3 import safety, shard coalescing + uncapped milestone emission, <=8192B truncation, omitted status, and PII scrubbing."""
     mod_path = Path(__file__).resolve().parents[2] / "src" / "opendv" / "modeling" / "_modeling_progress.py"
     tree = ast.parse(mod_path.read_text(encoding="utf-8"), filename=str(mod_path))
     imported_opendv: set[str] = set()
@@ -258,9 +258,15 @@ def test_p2_modeling_progress_payload_bounds_redaction_and_import_safety(tmp_pat
         )
         for idx in range(1, _MAX_PROGRESS_FRAMES + 6)
     ]
-    assert emitted[:_MAX_PROGRESS_FRAMES] == [True] * _MAX_PROGRESS_FRAMES and emitted[_MAX_PROGRESS_FRAMES:] == [False] * 5
+    # Coalescing reduces intermediate shard frames (1, 11, 21, ..., 251 -> 26 frames)
+    assert emitted[0] is True and sum(emitted) < _MAX_PROGRESS_FRAMES
+    # Milestone transitions emit uncapped even after >250 progress calls
+    assert emit_modeling_progress(
+        sink, "run-p2-cap", phase="gates", stage_id="S6-04", attempt=1, max_attempts=3,
+        item_kind="gate", item_label="Gates complete", completed=1, total=1, seq_ref=seq_ref,
+    ) is True
     cap_events = store.tail_run_events(pid, "run-p2-cap", since_seq=0).events
-    assert len(cap_events) == _MAX_PROGRESS_FRAMES and all("status" not in ev.payload for ev in cap_events)
+    assert len(cap_events) == sum(emitted) + 1 and all("status" not in ev.payload for ev in cap_events)
 
     assert emit_modeling_progress(
         sink, "run-p2-big", phase="gates", stage_id="S6-04", attempt=1, max_attempts=3,

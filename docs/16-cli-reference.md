@@ -185,6 +185,12 @@ Inspect Stage 2 source-column mapping and exclusion accountability.
 | --- | --- | --- | --- | --- |
 | `--project` | `string` | yes | — | Project identifier. |
 | `--wave` | `string` | no | — | Target wave identifier. |
+| `--table-id` | `string` | no | — | Filter by source table_id. |
+| `--status` | `string` | no | — | Filter by accountability state. |
+| `--search` | `string` | no | — | Search table, column, source, or state. |
+| `--limit` | `integer` | no | `50` | Page size (1..200). |
+| `--offset` | `integer` | no | `0` | Pagination offset. |
+| `--max-inline-bytes` | `integer` | no | `262144` | Max inline JSON payload bytes. |
 
 ### `opendv ontology answer`
 
@@ -945,6 +951,9 @@ Attach and profile a data/document source for a project.
 | `--kind` | `string` | yes | — | Connector adapter kind. |
 | `--uri` | `string` | yes | — | Source URI or local path. |
 | `--selected-tables` | `string` | no | — | Comma-separated table subset. |
+| `--select-pattern` | `string` | no | — | Repeatable case-insensitive fnmatch glob pattern selecting tables. |
+| `--exclude-pattern` | `string` | no | — | Repeatable case-insensitive fnmatch glob pattern excluding tables. |
+| `--tables-manifest` | `path` | no | — | Path to .txt or .json table manifest confined to OPENDV_WORKSPACE_ROOTS. |
 | `--profile-timeout` | `integer` | no | `30` |  |
 | `--options-json` | `string` | no | — | Connector options JSON object or file path. |
 | `--secret-ref` | `string` | no | — | Secret key referenced by connector or MCP server. |
@@ -991,6 +1000,9 @@ Preview tables and redaction profile for a candidate source.
 | `--uri` | `string` | yes | — | Source URI or local path. |
 | `--options-json` | `string` | no | — | Connector options JSON object or file path. |
 | `--secret-ref` | `string` | no | — | Secret key referenced by connector or MCP server. |
+| `--select-pattern` | `string` | no | — | Repeatable case-insensitive fnmatch glob pattern selecting tables. |
+| `--exclude-pattern` | `string` | no | — | Repeatable case-insensitive fnmatch glob pattern excluding tables. |
+| `--tables-manifest` | `path` | no | — | Path to .txt or .json table manifest confined to OPENDV_WORKSPACE_ROOTS. |
 
 ### `opendv source jobs cancel`
 
@@ -1068,7 +1080,10 @@ Reattach or narrow selected tables on an existing source.
 | `--project` | `string` | yes | — | Project identifier. |
 | `--source` | `string` | yes | — | Source identifier. |
 | `--uri` | `string` | no | — |  |
-| `--selected-tables` | `string` | no | — |  |
+| `--selected-tables` | `string` | no | — | Comma-separated table subset (pass empty string '' to clear prior selection). |
+| `--select-pattern` | `string` | no | — | Repeatable case-insensitive fnmatch glob pattern selecting tables. |
+| `--exclude-pattern` | `string` | no | — | Repeatable case-insensitive fnmatch glob pattern excluding tables. |
+| `--tables-manifest` | `path` | no | — | Path to .txt or .json table manifest confined to OPENDV_WORKSPACE_ROOTS. |
 | `--options-json` | `string` | no | — | Connector options JSON object or file path. |
 | `--secret-ref` | `string` | no | — | Secret key referenced by connector or MCP server. |
 | `--wave` | `string` | no | — | Target OPEN wave identifier. |
@@ -1239,6 +1254,8 @@ List paginated Data Vault Z0-Z4 entities.
 | `--cluster` | `string` | no | — | Cluster filter. |
 | `--q` | `string` | no | — | Search query. |
 | `--wave-only` | `boolean` | no | `False` | Current wave changes only. |
+| `--lod-center` | `string` | no | — | Center entity for LOD neighborhood. |
+| `--lod-hops` | `integer` | no | `1` | LOD neighborhood hop radius (1..3). |
 | `--limit` | `integer` | no | `50` | Page size (1..200). |
 | `--offset` | `integer` | no | `0` | Pagination offset. |
 
@@ -1330,6 +1347,7 @@ Inspect read-only live draft preview for an active or paused Step 6 run.
 | `--limit` | `integer` | no | `50` | Page size (1..200). |
 | `--offset` | `integer` | no | `0` | Pagination offset. |
 | `--focus-entity` | `string` | no | — | Focus entity name for lineage slice. |
+| `--max-inline-bytes` | `integer` | no | `262144` | Max inline JSON payload bytes. |
 
 ### `opendv vault sample-proof`
 

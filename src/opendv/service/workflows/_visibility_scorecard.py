@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Literal
 
 from opendv.modeling._interrupt_policy import attach_conflicting_decision_ids
+from opendv.models.conformance import ProofScopeEnum
 from opendv.models.diagnostics import IRProverReport, VerifierDiagnostic
 from opendv.models.modeling_preferences import ModelingPreferences
 from opendv.models.wire_dtos_visibility import (
@@ -67,6 +68,41 @@ _WAIVABLE_V1_RULES: frozenset[str] = frozenset(
 
 def _union_conflicts(diags: Sequence[VerifierDiagnostic]) -> list[str]:
     return sorted({did for d in diags for did in d.conflicting_decision_ids})
+
+
+def _compute_proof_scope_summary(
+    prover_rep: IRProverReport | None,
+) -> tuple[ProofScopeEnum, int, int, int, dict[str, int]]:
+    proved = carried = deferred = 0
+    counts: dict[str, int] = {}
+    has_deferred_z3 = False
+    if prover_rep is not None:
+        if prover_rep.cq_proof_statuses:
+            for st in prover_rep.cq_proof_statuses.values():
+                counts[st] = counts.get(st, 0) + 1
+                if st == "PASSED":
+                    proved += 1
+                elif st == "CARRIED_FORWARD_CLEAN":
+                    carried += 1
+                elif st == "DEFERRED_TO_ESTATE_SQL_PACK":
+                    deferred += 1
+        elif prover_rep.cq_proof_results:
+            for ok in prover_rep.cq_proof_results.values():
+                st_key = "PASSED" if ok else "FAILED"
+                counts[st_key] = counts.get(st_key, 0) + 1
+                if ok:
+                    proved += 1
+        has_deferred_z3 = any(
+            "deferred to step-7 estate sql pack" in d.message.lower()
+            for d in prover_rep.ast_violations
+        )
+    if deferred > 0 or has_deferred_z3:
+        scope: ProofScopeEnum = "ESTATE_WAREHOUSE_PUSHDOWN"
+    elif carried > 0:
+        scope = "DELTA_SUBGRAPH"
+    else:
+        scope = "FULL_LOCAL"
+    return scope, proved, carried, deferred, counts
 
 
 def get_vault_scorecard(
@@ -327,6 +363,17 @@ def get_vault_scorecard(
         filtered.append(row)
 
     page_meta, sliced = build_page_meta(filtered, limit=eff_limit, offset=eff_offset, facets=facets)
+    proof_scope, proved_cq, carried_cq, deferred_cq, cq_counts = _compute_proof_scope_summary(
+        prover_rep
+    )
     return VaultScorecardResp(
-        freshness=freshness, page=page_meta, checks=sliced, summary_counts=summary_counts
+        freshness=freshness,
+        page=page_meta,
+        checks=sliced,
+        summary_counts=summary_counts,
+        proof_scope=proof_scope,
+        proved_cq_count=proved_cq,
+        carried_forward_cq_count=carried_cq,
+        deferred_estate_cq_count=deferred_cq,
+        cq_coverage_counts=cq_counts,
     )

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from opendv.models.conformance import MountedEntityContractSpec
 from opendv.models.diagnostics import (
     AntiPatternJustification,
     ClarificationQuestion,
@@ -23,11 +24,13 @@ from opendv.models.vault_ir import (
     DraftSatelliteSpec,
     DraftShardIR,
     DraftSourceBinding,
+    DraftStagingSpec,
     DraftVaultIR,
     LinkParticipantSpec,
     SatKind,
     TriageDisposition,
 )
+from opendv.verifier._l1_delta_overlay import merge_mounted_contracts, merge_staging_specs
 
 _TIER_RANK: dict[KeyTierEnum, int] = {
     "TIER_1_GLOBAL_STANDARD": 1,
@@ -152,9 +155,11 @@ def _filter_shard_halos(
             continue
         kept_sats.append(sat.model_copy(update={"source_bindings": kb}))
 
+    kept_staging = [sp for sp in shard.staging_specs if _is_owned(sp.table_id)]
     kept_triage = [e for e in shard.column_triage if _is_owned(e.table_id)]
     return shard.model_copy(
         update={
+            "staging_specs": kept_staging,
             "hubs": kept_hubs,
             "links": kept_links,
             "satellites": kept_sats,
@@ -250,6 +255,8 @@ def merge_draft_shards(
     boundary_neighbors_by_shard: Mapping[str, Sequence[str]] | None = None,
 ) -> DraftVaultIR:
     """Deterministically merge cluster-sharded DraftShardIR objects into one DraftVaultIR."""
+    staging_raw: list[DraftStagingSpec] = []
+    mount_raw: list[MountedEntityContractSpec] = []
     hub_map: dict[str, DraftHubSpec] = {}
     link_map: dict[str, DraftLinkSpec] = {}
     sat_map: dict[str, DraftSatelliteSpec] = {}
@@ -263,6 +270,8 @@ def merge_draft_shards(
             cluster_tables_by_id=cluster_tables_by_id,
             boundary_neighbors_by_shard=boundary_neighbors_by_shard,
         )
+        staging_raw.extend(shard.staging_specs)
+        mount_raw.extend(shard.mounted_contracts)
         for h in shard.hubs:
             if h.hub_name not in hub_map:
                 hub_map[h.hub_name] = h.model_copy(deep=True)
@@ -385,9 +394,11 @@ def merge_draft_shards(
         project_id=project_id,
         ontology_version=ontology_version,
         wave_number=wave_number,
+        staging_specs=merge_staging_specs(staging_raw),
         hubs=[hub_map[k] for k in sorted(hub_map.keys())],
         links=[link_map[k] for k in sorted(link_map.keys())],
         satellites=[sat_map[k] for k in sorted(sat_map.keys())],
+        mounted_contracts=merge_mounted_contracts(mount_raw),
         column_triage=[triage_map[k] for k in sorted(triage_map.keys())],
         justifications=[just_map[k] for k in sorted(just_map.keys())],
         pending_clarifications=list(clar_map.values()),

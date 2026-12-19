@@ -35,6 +35,12 @@ RealDataCheckStatus = Literal[
     "SKIPPED_PARTIAL_SAMPLE",
     "DISABLED_BY_USER",
 ]
+CqProofStatus = Literal[
+    "PASSED",
+    "FAILED",
+    "CARRIED_FORWARD_CLEAN",
+    "DEFERRED_TO_ESTATE_SQL_PACK",
+]
 
 
 class RealDataRuleResult(StrictModel):
@@ -170,6 +176,13 @@ class HorizonCriticVerdict(StrictModel):
     promoted_constraints: list[PromotedConstraintFinding] = Field(default_factory=list)
     promoted_rejected_count: int = Field(default=0, ge=0)
     evaluated_ir_sha256: str | None = None
+    entity_coverage_ratio: float = Field(
+        default=1.0,
+        ge=0.0,
+        le=1.0,
+        description="Weighted ratio of audited fragility stars over total fragility stars.",
+    )
+    compaction_applied: bool = False
 
 
 class VerifierDiagnostic(StrictModel):
@@ -219,6 +232,7 @@ class IRProverReport(StrictModel):
     schema_proof_results: dict[str, bool] = Field(default_factory=dict)
     real_data_proof_results: dict[str, RealDataRuleResult] = Field(default_factory=dict)
     cq_proof_results: dict[str, bool] = Field(default_factory=dict)
+    cq_proof_statuses: dict[str, CqProofStatus] = Field(default_factory=dict)
     metamorphic_results: dict[str, bool] = Field(default_factory=dict)
 
 
@@ -229,6 +243,7 @@ __all__ = [
     "BucketAOperatorCall",
     "ClarificationQuestion",
     "ConstraintSeverity",
+    "CqProofStatus",
     "DiagnosticSeverity",
     "DocumentCitationRef",
     "EmitterDefectReport",

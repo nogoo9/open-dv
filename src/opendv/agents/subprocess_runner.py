@@ -11,12 +11,20 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from opendv.agents._runner_concurrency import (
+    DEFAULT_BASE_BACKOFF_SECONDS,
+    DEFAULT_MAX_BACKOFF_SECONDS,
+    DEFAULT_MAX_RATE_LIMIT_RETRIES,
+    MAX_SUBPROCESS_CONCURRENCY,
+    RunnerConcurrencyControl,
+    SleepFn,
+)
 from opendv.agents._subprocess_mcp import (
     _extract_cli_error_text,
-    _is_transient_agy_init_error,
     _prepare_agy_workspace_mcp,
     build_broker_mcp_config_json,
     build_empty_mcp_config_json,
+    handle_cli_retry_or_raise,
 )
 from opendv.agents.cli_subprocess_base import (
     _MAX_CLI_FLAG_CHARS,
@@ -25,7 +33,6 @@ from opendv.agents.cli_subprocess_base import (
     build_stateless_turn_prompt,
     count_cl100k_tokens,
     extract_json_from_stdout,
-    is_auth_error,
     parse_ndjson_step_events,
     parse_ndjson_stream_line,
     redact_telemetry_text,
@@ -210,6 +217,11 @@ class SubprocessHarnessRunner(AgentHarnessPort):
         env: Mapping[str, str] | None = None,
         stream_fn: SubprocessStreamFn | None = None,
         which_fn: Callable[[str], str | None] | None = None,
+        max_concurrency: int = MAX_SUBPROCESS_CONCURRENCY,
+        max_rate_limit_retries: int = DEFAULT_MAX_RATE_LIMIT_RETRIES,
+        backoff_base_seconds: float = DEFAULT_BASE_BACKOFF_SECONDS,
+        backoff_max_seconds: float = DEFAULT_MAX_BACKOFF_SECONDS,
+        sleep_fn: SleepFn | None = None,
     ) -> None:
         self._provider: CliProvider = provider
         self._binary_path = binary_path
@@ -218,6 +230,18 @@ class SubprocessHarnessRunner(AgentHarnessPort):
         self._env = dict(os.environ if env is None else env)
         self._stream_fn: SubprocessStreamFn = stream_fn or stream_cli_subprocess_lines
         self._which_fn = which_fn
+        self._concurrency = RunnerConcurrencyControl(
+            max_concurrency=max_concurrency,
+            hard_max=MAX_SUBPROCESS_CONCURRENCY,
+            max_rate_limit_retries=max_rate_limit_retries,
+            backoff_base_seconds=backoff_base_seconds,
+            backoff_max_seconds=backoff_max_seconds,
+            sleep_fn=sleep_fn,
+        )
+
+    @property
+    def max_concurrency(self) -> int:
+        return self._concurrency.max_concurrency
 
     @property
     def provider_name(self) -> HarnessProvider:
@@ -323,8 +347,10 @@ class SubprocessHarnessRunner(AgentHarnessPort):
         run_state: dict[str, Any] = {"returncode": 0, "stdout": "", "stderr": ""}
         last_result_payload: dict[str, Any] | None = None
         max_init_attempts = 3 if self._provider == "agy" else 1
+        init_attempt = 0
+        rate_limit_attempt = 0
 
-        for init_attempt in range(max_init_attempts):
+        while True:
             thought_deltas = []
             text_deltas = []
             tool_events = []
@@ -393,69 +419,71 @@ class SubprocessHarnessRunner(AgentHarnessPort):
                         role_kind=role_kind,
                     )
 
-                async for line in self._stream_fn(
-                    cmd,
-                    input_text=stdin_text,
-                    env=child_env,
-                    cwd=temp_cwd,
-                    timeout_seconds=float(request.budget.timeout_seconds),
-                    state_out=run_state,
-                    cli_label=f"{self._provider} CLI",
-                ):
-                    for tev in parse_ndjson_step_events(line):
-                        tool_events.append(tev)
-                        if tev["kind"] == "TOOL_CALL":
+                async with self._concurrency.acquire():
+                    async for line in self._stream_fn(
+                        cmd,
+                        input_text=stdin_text,
+                        env=child_env,
+                        cwd=temp_cwd,
+                        timeout_seconds=float(request.budget.timeout_seconds),
+                        state_out=run_state,
+                        cli_label=f"{self._provider} CLI",
+                    ):
+                        for tev in parse_ndjson_step_events(line):
+                            tool_events.append(tev)
+                            if tev["kind"] == "TOOL_CALL":
+                                self._emit(
+                                    event_sink,
+                                    seq_ref,
+                                    request,
+                                    "TOOL_CALL",
+                                    {
+                                        "tool_name": tev["tool_name"],
+                                        "args_redacted": _redact_telemetry_text(
+                                            json.dumps(tev["tool_args"], separators=(",", ":"))
+                                        ),
+                                    },
+                                )
+                            elif tev["kind"] == "TOOL_RESULT":
+                                self._emit(
+                                    event_sink,
+                                    seq_ref,
+                                    request,
+                                    "TOOL_RESULT",
+                                    {
+                                        "tool_name": tev["tool_name"],
+                                        "ok": tev["ok"],
+                                        "summary": _redact_telemetry_text(str(tev["summary"])),
+                                    },
+                                )
+                        t_chunks, c_chunks, res_obj, is_fine = parse_ndjson_stream_line(
+                            line,
+                            seen_fine_grained_deltas=seen_fine,
+                        )
+                        if is_fine:
+                            seen_fine = True
+                        for tc in t_chunks:
+                            thought_deltas.append(tc)
                             self._emit(
                                 event_sink,
                                 seq_ref,
                                 request,
-                                "TOOL_CALL",
-                                {
-                                    "tool_name": tev["tool_name"],
-                                    "args_redacted": _redact_telemetry_text(
-                                        json.dumps(tev["tool_args"], separators=(",", ":"))
-                                    ),
-                                },
+                                "THOUGHT_DELTA",
+                                {"delta_text": _redact_telemetry_text(tc)},
                             )
-                        elif tev["kind"] == "TOOL_RESULT":
+                        for cc in c_chunks:
+                            text_deltas.append(cc)
                             self._emit(
                                 event_sink,
                                 seq_ref,
                                 request,
-                                "TOOL_RESULT",
-                                {
-                                    "tool_name": tev["tool_name"],
-                                    "ok": tev["ok"],
-                                    "summary": _redact_telemetry_text(str(tev["summary"])),
-                                },
+                                "TEXT_DELTA",
+                                {"delta_text": _redact_telemetry_text(cc)},
                             )
-                    t_chunks, c_chunks, res_obj, is_fine = parse_ndjson_stream_line(
-                        line,
-                        seen_fine_grained_deltas=seen_fine,
-                    )
-                    if is_fine:
-                        seen_fine = True
-                    for tc in t_chunks:
-                        thought_deltas.append(tc)
-                        self._emit(
-                            event_sink,
-                            seq_ref,
-                            request,
-                            "THOUGHT_DELTA",
-                            {"delta_text": _redact_telemetry_text(tc)},
-                        )
-                    for cc in c_chunks:
-                        text_deltas.append(cc)
-                        self._emit(
-                            event_sink,
-                            seq_ref,
-                            request,
-                            "TEXT_DELTA",
-                            {"delta_text": _redact_telemetry_text(cc)},
-                        )
-                    if res_obj is not None:
-                        last_result_payload = dict(res_obj)
+                        if res_obj is not None:
+                            last_result_payload = dict(res_obj)
 
+            can_retry_init = not thought_deltas and not text_deltas and not tool_events
             if int(run_state.get("returncode") or 0) != 0:
                 raw_stderr = str(run_state.get("stderr") or "").strip()
                 payload_err = _extract_cli_error_text(last_result_payload)
@@ -466,26 +494,21 @@ class SubprocessHarnessRunner(AgentHarnessPort):
                     if parts
                     else (raw_stdout or f"exit {run_state['returncode']}")
                 )
-                if (
-                    init_attempt + 1 < max_init_attempts
-                    and not thought_deltas
-                    and not text_deltas
-                    and not tool_events
-                    and not is_auth_error(err_msg, provider=self._provider)
-                    and _is_transient_agy_init_error(err_msg)
-                ):
-                    await asyncio.sleep(1.5 * (init_attempt + 1))
-                    continue
-                err_code = (
-                    ErrorCode.AGENT_NOT_CONFIGURED
-                    if is_auth_error(err_msg, provider=self._provider)
-                    else ErrorCode.AGENT_EXECUTION_FAILED
-                )
-                raise OpenDVError(
-                    f"{self._provider} CLI failed: {_redact_telemetry_text(err_msg)[:300]}",
-                    error_code=err_code,
+                delay, rate_limit_attempt, init_attempt = handle_cli_retry_or_raise(
+                    err_msg,
+                    provider=self._provider,
+                    prefix=f"{self._provider} CLI failed",
                     run_id=request.run_id,
+                    rate_limit_attempt=rate_limit_attempt,
+                    max_rate_limit_retries=self._concurrency.max_rate_limit_retries,
+                    backoff_base_seconds=self._concurrency.backoff_base_seconds,
+                    backoff_max_seconds=self._concurrency.backoff_max_seconds,
+                    init_attempt=init_attempt,
+                    max_init_attempts=max_init_attempts,
+                    can_retry_init=can_retry_init,
                 )
+                await self._concurrency.sleep(delay or 0.0, fallback=asyncio.sleep)
+                continue
 
             payload = last_result_payload or extract_json_from_stdout(
                 str(run_state.get("stdout") or ""),
@@ -494,27 +517,21 @@ class SubprocessHarnessRunner(AgentHarnessPort):
             )
             if payload.get("is_error") is True:
                 raw_err_msg = _extract_cli_error_text(payload) or "CLI returned error payload."
-                if (
-                    init_attempt + 1 < max_init_attempts
-                    and not thought_deltas
-                    and not text_deltas
-                    and not tool_events
-                    and not is_auth_error(raw_err_msg, provider=self._provider)
-                    and _is_transient_agy_init_error(raw_err_msg)
-                ):
-                    await asyncio.sleep(1.5 * (init_attempt + 1))
-                    continue
-                err_code = (
-                    ErrorCode.AGENT_NOT_CONFIGURED
-                    if is_auth_error(raw_err_msg, provider=self._provider)
-                    else ErrorCode.AGENT_EXECUTION_FAILED
-                )
-                raise OpenDVError(
-                    f"{self._provider} CLI returned error payload: "
-                    f"{_redact_telemetry_text(raw_err_msg)[:300]}",
-                    error_code=err_code,
+                delay, rate_limit_attempt, init_attempt = handle_cli_retry_or_raise(
+                    raw_err_msg,
+                    provider=self._provider,
+                    prefix=f"{self._provider} CLI returned error payload",
                     run_id=request.run_id,
+                    rate_limit_attempt=rate_limit_attempt,
+                    max_rate_limit_retries=self._concurrency.max_rate_limit_retries,
+                    backoff_base_seconds=self._concurrency.backoff_base_seconds,
+                    backoff_max_seconds=self._concurrency.backoff_max_seconds,
+                    init_attempt=init_attempt,
+                    max_init_attempts=max_init_attempts,
+                    can_retry_init=can_retry_init,
                 )
+                await self._concurrency.sleep(delay or 0.0, fallback=asyncio.sleep)
+                continue
             break
 
         raw_structured = payload.get("structured_output")

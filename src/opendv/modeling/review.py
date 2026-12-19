@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Literal
 
 from opendv.modeling._engine_helpers import emit_run_event, init_run_ctx
-from opendv.modeling._modeling_progress import notify_live_state, stage_payload
+from opendv.modeling._modeling_progress import stage_payload
+from opendv.modeling._progress_preview import notify_live_state
 from opendv.modeling.horizon import (
     record_horizon_assumptions_from_answers,
     run_v8_outer_loop,
@@ -70,6 +71,7 @@ async def run_v8_horizon_review(
         ctx.base_ctx,
         prover=ctx.prover,
         include_v6b=True,
+        proving_row_store=ctx.req.proving_row_store,
     )
     if report.v1_v6_fail_count > 0 or report.deterministic_energy > 0:
         raise OpenDVError(
@@ -147,6 +149,7 @@ async def run_v8_horizon_review(
         wave_number=prior_result.wave_number,
         active_modeling_decisions=request.active_modeling_decisions,
         ontology=request.ontology,
+        proving_row_store=ctx.req.proving_row_store,
     )
     total_turns = prior_result.turns_used + horizon_out.turns_added
     total_tokens = prior_result.tokens_used + horizon_out.tokens_added

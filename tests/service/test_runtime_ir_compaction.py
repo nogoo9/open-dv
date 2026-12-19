@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from opendv.api import create_app
-from opendv.modeling._modeling_progress import serialize_draft_preview
+from opendv.modeling._progress_preview import serialize_draft_preview
 from opendv.modeling.models import DVModelingResult
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import RunStreamEvent

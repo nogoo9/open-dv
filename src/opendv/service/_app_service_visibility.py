@@ -28,10 +28,12 @@ from opendv.models.wire_dtos_visibility import (
     VaultScorecardResp,
     VaultZoneId,
 )
-from opendv.service.workflows._visibility_accountability import preview_ontology_accountability
+from opendv.service.workflows._visibility_accountability import (
+    get_ontology_accountability,
+    preview_ontology_accountability,
+)
 from opendv.service.workflows._visibility_lineage import get_vault_lineage
 from opendv.service.workflows._visibility_ontology import (
-    get_ontology_accountability,
     get_ontology_concept_detail,
     get_ontology_glossary,
     list_ontology_concepts,
@@ -69,8 +71,24 @@ class _AppServiceVisibilityMixin:
         project_id: str,
         *,
         wave_id: str | None = None,
+        table_id: str | None = None,
+        status: str | None = None,
+        search: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        max_inline_bytes: int | None = None,
     ) -> ColumnAccountabilityResp:
-        return get_ontology_accountability(self.project_service, project_id, wave_id=wave_id)
+        return get_ontology_accountability(
+            self.project_service,
+            project_id,
+            wave_id=wave_id,
+            table_id=table_id,
+            status=status,
+            search=search,
+            limit=limit,
+            offset=offset,
+            max_inline_bytes=max_inline_bytes,
+        )
 
     def preview_ontology_accountability(
         self,
@@ -78,6 +96,12 @@ class _AppServiceVisibilityMixin:
         req: OntologyAccountabilityPreviewReq,
         *,
         wave_id: str | None = None,
+        table_id: str | None = None,
+        status: str | None = None,
+        search: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+        max_inline_bytes: int | None = None,
     ) -> ColumnAccountabilityResp:
         return preview_ontology_accountability(
             self.project_service,
@@ -85,6 +109,12 @@ class _AppServiceVisibilityMixin:
             req,
             fibo_loader=self.matcher.loader,
             wave_id=wave_id,
+            table_id=table_id,
+            status=status,
+            search=search,
+            limit=limit,
+            offset=offset,
+            max_inline_bytes=max_inline_bytes,
         )
 
     def list_ontology_concepts(
@@ -130,6 +160,8 @@ class _AppServiceVisibilityMixin:
         cluster: str | None = None,
         q: str | None = None,
         wave_only: bool = False,
+        lod_center: str | None = None,
+        lod_hops: int = 1,
         limit: int = 50,
         offset: int = 0,
     ) -> VaultEntitiesPageResp:
@@ -139,6 +171,8 @@ class _AppServiceVisibilityMixin:
             limit=limit,
             offset=offset,
             wave_only=wave_only,
+            lod_center=lod_center,
+            lod_hops=lod_hops,
             wave_id=wave_id,
             q=q,
             cluster=cluster,
@@ -229,6 +263,7 @@ class _AppServiceVisibilityMixin:
         limit: int = 50,
         offset: int = 0,
         focus_entity: str | None = None,
+        max_inline_bytes: int | None = None,
     ) -> VaultRunPreviewResp:
         return self.vault.get_vault_run_preview(
             project_id,
@@ -238,6 +273,7 @@ class _AppServiceVisibilityMixin:
             limit=limit,
             offset=offset,
             focus_entity=focus_entity,
+            max_inline_bytes=max_inline_bytes,
         )
 
     def list_modeling_decisions(

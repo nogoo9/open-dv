@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Literal, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from opendv.agents import AgentHarnessPort
 from opendv.agents._pii_redact import redact_telemetry_text
@@ -22,17 +22,13 @@ from opendv.modeling import (
 from opendv.modeling._modeling_progress import OnLiveStateFn
 from opendv.models.events import RunCheckpointRecord
 from opendv.models.modeling_decisions import ProjectModelingDecision
-from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import CEGAR_POLICY_SPECS, CegarPolicy, HarnessBudget, ModelTier
 from opendv.models.project import (
-    EvolutionLockSpec,
     HorizonAssumptionSpec,
     ProjectSettingsSnapshot,
     TrustedWorkspaceSpec,
 )
 from opendv.models.project_spi import ProjectView, WaveRecord
-from opendv.models.sources import SourceProfile
-from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_discovery import HoldAnswersReq, RunStateResp
 from opendv.models.wire_dtos_vault import DraftPreviewRecord, VaultBuildReq
 from opendv.project.core.service import ProjectService
@@ -56,6 +52,9 @@ from opendv.service.workflows._vault_decisions import load_effective_active_deci
 from opendv.service.workflows._vault_revisions import resolve_pre_steer_fallback
 from opendv.storage.prover.duckdb_prover import DuckDbProverAdapter
 from opendv.verifier import VerifierContext
+
+if TYPE_CHECKING:
+    from opendv.service.workflows._vault_helpers import VerifierInputsBundle
 
 
 def resolve_target_and_prior_wave(
@@ -136,7 +135,30 @@ def _sanitize_modeling_text(value: str) -> str:
     return redact_telemetry_text(scrub_jargon_and_pii(value))
 
 
-def _assemble_modeling_request(
+class ServiceShardSynthesisCache:
+    """ShardSynthesisCachePort adapter backed by RuntimeCoordinationStore."""
+
+    def __init__(self, runtime_store: RuntimeCoordinationStore) -> None:
+        self._runtime_store = runtime_store
+
+    def get(self, cache_key: str) -> bytes | None:
+        return self._runtime_store.get_shard_cache(cache_key)
+
+    def put(
+        self,
+        cache_key: str,
+        project_id: str,
+        run_id: str,
+        cluster_id: str,
+        input_sha256: str,
+        payload_jcs: bytes,
+    ) -> None:
+        self._runtime_store.put_shard_cache(
+            cache_key, project_id, run_id, cluster_id, input_sha256, payload_jcs
+        )
+
+
+def _build_req_from_verifier_bundle(
     project_service: ProjectService,
     runtime_store: RuntimeCoordinationStore,
     workspace_root: Path,
@@ -145,16 +167,12 @@ def _assemble_modeling_request(
     run_id: str,
     policy: CegarPolicy,
     harness: AgentHarnessPort | ModelingHarnessPort,
-    ontology: GraphAOntology,
-    profiles: Sequence[SourceProfile],
-    clusters: Sequence[tuple[str, Sequence[str]]],
-    locks: EvolutionLockSpec | None,
-    prior_ir: CertifiedVaultIR | None,
-    assumptions: Sequence[HorizonAssumptionSpec],
-    ctx: VerifierContext,
+    bundle: VerifierInputsBundle,
     guide_text: str,
     trusted_workspaces: Sequence[TrustedWorkspaceSpec],
     model_overrides: Mapping[str, str] | None,
+    assumptions_override: Sequence[HorizonAssumptionSpec] | None = None,
+    ctx_override: VerifierContext | None = None,
     secondary_critic_harness: AgentHarnessPort | ModelingHarnessPort | None = None,
     prior_wave_id: str | None = None,
     wave_override: int | None = None,
@@ -168,13 +186,22 @@ def _assemble_modeling_request(
     sanitize_text: Callable[[str], str] | None = None,
     interrupts_mode: Literal["auto", "advisory_only"] = "auto",
     active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
+    full_rebuild: bool = False,
 ) -> DVModelingRequest:
+    eff_ctx = ctx_override if ctx_override is not None else bundle.ctx
+    eff_assumptions = (
+        assumptions_override if assumptions_override is not None else bundle.assumptions
+    )
     return DVModelingRequest(
         run_id=run_id,
         project_id=view.project_id,
-        ontology=ontology,
-        profiles=profiles,
-        clusters=clusters,
+        ontology=bundle.ontology,
+        profiles=bundle.profiles,
+        clusters=bundle.clusters,
+        anchor_hub_clusters=bundle.anchor_hub_clusters,
+        full_rebuild=full_rebuild,
+        shard_cache=ServiceShardSynthesisCache(runtime_store),
+        competency_questions=tuple(bundle.ontology.competency_questions),
         policy=policy,
         budget=explicit_budget,
         harness=wrap_modeling_harness(harness),
@@ -188,7 +215,7 @@ def _assemble_modeling_request(
             trusted_workspaces=trusted_workspaces,
         ),
         prover=DuckDbProverAdapter(),
-        verifier_ctx=ctx,
+        verifier_ctx=eff_ctx,
         event_sink=cast(
             ModelingEventSink, ServiceRunEventSink(runtime_store, view.project_id)
         ),
@@ -205,16 +232,17 @@ def _assemble_modeling_request(
         modeling_preferences=view.settings_snapshot.modeling_preferences,
         business_context_hints=business_context_hints,
         guide_markdown=guide_text,
-        cdc_volatility_by_table=dict(ctx.cdc_volatility_by_table) or None,
-        fk_turnover_by_table=dict(ctx.fk_turnover_by_table) or None,
-        source_rows_by_table=ctx.source_rows_by_table,
-        table_sample_flags=ctx.table_sample_flags,
-        real_row_proving=ctx.real_row_proving,
-        persisted_waivers=list(ctx.persisted_waivers),
-        horizon_assumptions=list(assumptions),
+        cdc_volatility_by_table=dict(eff_ctx.cdc_volatility_by_table) or None,
+        fk_turnover_by_table=dict(eff_ctx.fk_turnover_by_table) or None,
+        source_rows_by_table=eff_ctx.source_rows_by_table,
+        table_sample_flags=eff_ctx.table_sample_flags,
+        real_row_proving=eff_ctx.real_row_proving,
+        proving_row_store=bundle.proving_row_store,
+        persisted_waivers=list(eff_ctx.persisted_waivers),
+        horizon_assumptions=list(eff_assumptions),
         wave=WaveEvolutionInput(
-            evolution_locks=locks,
-            prior_certified_ir=prior_ir,
+            evolution_locks=bundle.locks,
+            prior_certified_ir=bundle.prior_ir,
             prior_wave_id=prior_wave_id,
             wave_number_override=wave_override,
         ),
@@ -252,7 +280,7 @@ def build_initial_modeling_request(
     wave_id: str | None = None,
 ) -> DVModelingRequest:
     """Hydrate initial Step 6 DVModelingRequest from ProjectService, runtime store, and req."""
-    from opendv.service.workflows._vault_helpers import load_verifier_inputs
+    from opendv.service.workflows._vault_helpers import load_verifier_inputs_for_scaling
 
     snap = view.settings_snapshot
     effective_policy: CegarPolicy = req.policy or snap.cegar_policy
@@ -265,7 +293,7 @@ def build_initial_modeling_request(
     )
     target_wave, prior_wave = resolve_target_and_prior_wave(view, wave_id or view.open_wave_id)
     eff_wave_id = target_wave.wave_id if target_wave is not None else None
-    ontology, profiles, clusters, locks, prior_ir, assumptions, ctx = load_verifier_inputs(
+    bundle = load_verifier_inputs_for_scaling(
         project_service,
         runtime_store,
         workspace_root,
@@ -289,7 +317,7 @@ def build_initial_modeling_request(
     active_decisions = load_effective_active_decisions(
         project_service, view.project_id, wave_id=eff_wave_id
     )
-    return _assemble_modeling_request(
+    return _build_req_from_verifier_bundle(
         project_service,
         runtime_store,
         workspace_root,
@@ -298,13 +326,8 @@ def build_initial_modeling_request(
         policy=effective_policy,
         harness=harness,
         secondary_critic_harness=secondary_critic_harness,
-        ontology=ontology,
-        profiles=profiles,
-        clusters=clusters,
-        locks=locks,
-        prior_ir=prior_ir,
-        assumptions=assumptions,
-        ctx=ctx.model_copy(update={"policy": effective_policy}),
+        bundle=bundle,
+        ctx_override=bundle.ctx.model_copy(update={"policy": effective_policy}),
         guide_text=guide_text,
         trusted_workspaces=trusted_workspaces,
         model_overrides=eff_overrides,
@@ -315,6 +338,7 @@ def build_initial_modeling_request(
         v7_critic_tier=v7_tier,
         interrupts_mode=req.interrupts_mode,
         active_modeling_decisions=active_decisions,
+        full_rebuild=req.full_rebuild,
     )
 
 
@@ -341,12 +365,12 @@ def prepare_resume_cegar_request(
     wave_id: str | None = None,
 ) -> tuple[str | None, str | None, DVModelingRequest]:
     """Hydrate DVModelingRequest for Hold resume, Revert, or in-place V8 Horizon upgrade."""
-    from opendv.service.workflows._vault_helpers import load_verifier_inputs
+    from opendv.service.workflows._vault_helpers import load_verifier_inputs_for_scaling
 
     view = project_service.get_project_view(project_id)
     target_wave, prior_wave = resolve_target_and_prior_wave(view, wave_id or view.open_wave_id)
     eff_wave_id = target_wave.wave_id if target_wave is not None else None
-    ontology, profiles, clusters, locks, prior_ir, assumptions, ctx = load_verifier_inputs(
+    bundle = load_verifier_inputs_for_scaling(
         project_service,
         runtime_store,
         workspace_root,
@@ -364,6 +388,7 @@ def prepare_resume_cegar_request(
         if prior_res is not None
         else (target_wave.wave_number if target_wave is not None else None)
     )
+    assumptions = bundle.assumptions
     if prior_res is not None and prior_res.horizon_assumptions:
         merged_assumptions = {a.assumption_id: a for a in assumptions}
         for a in prior_res.horizon_assumptions:
@@ -412,7 +437,7 @@ def prepare_resume_cegar_request(
     active_decisions = load_effective_active_decisions(
         project_service, project_id, wave_id=eff_wave_id
     )
-    req = _assemble_modeling_request(
+    req = _build_req_from_verifier_bundle(
         project_service,
         runtime_store,
         workspace_root,
@@ -421,17 +446,13 @@ def prepare_resume_cegar_request(
         policy=policy,
         harness=harness,
         secondary_critic_harness=secondary_critic_harness,
-        ontology=ontology,
-        profiles=profiles,
-        clusters=clusters,
-        locks=locks,
-        prior_ir=prior_ir,
-        assumptions=assumptions,
-        ctx=ctx.model_copy(
+        bundle=bundle,
+        assumptions_override=assumptions,
+        ctx_override=bundle.ctx.model_copy(
             update={
                 "policy": policy,
-                "prior_certified_ir": prior_ir,
-                "evolution_locks": locks,
+                "prior_certified_ir": bundle.prior_ir,
+                "evolution_locks": bundle.locks,
             }
         ),
         guide_text=guide_text,

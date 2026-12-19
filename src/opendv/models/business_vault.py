@@ -255,6 +255,18 @@ class DraftBusinessRuleSatSpec(StrictModel):
         return self
 
 
+class DraftMartViewSpec(StrictModel):
+    """Compact draft Zone-3/Z4 mart declaration emitted by Stage-3B synthesis."""
+
+    mart_name: str = Field(min_length=1)
+    zone_id: Literal["Z3", "Z4"] = "Z4"
+    view_kind: Literal["CURRENT", "ESAT_INTERVALS"] = "CURRENT"
+    root_entity: str = Field(min_length=1)
+    joined_entities: list[str] = Field(default_factory=list)
+    select_exprs: dict[str, str] = Field(default_factory=dict)
+    dedup_field_specs: list[str] = Field(default_factory=list)
+
+
 class BusinessRuleSatSpec(StrictModel):
     """Certified Zone-3 Business Vault rule Satellite specification (bv_sat_*)."""
 
@@ -298,5 +310,6 @@ __all__ = [
     "CoalesceExpr",
     "ColRefExpr",
     "DraftBusinessRuleSatSpec",
+    "DraftMartViewSpec",
     "LiteralExpr",
 ]

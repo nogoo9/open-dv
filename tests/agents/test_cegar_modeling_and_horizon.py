@@ -77,6 +77,7 @@ from tests.helpers import (
     InMemoryRunEventSink,
     MockFaultSpec,
     MockTurnScript,
+    extract_prompt_json,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -1108,7 +1109,7 @@ async def test_uat_v25_agt_09_scale_200_cluster_sharded_cegar() -> None:
         c_idx = int(base_cid.split("_")[-1])
         c_tids = set(clusters[c_idx][1])
         c_tables = [t for t in tables if t.table_id in c_tids or t.table_name in c_tids]
-        prompt_obj = json.loads(req.prompt)
+        prompt_obj = extract_prompt_json(req.prompt)
         shard_tids = {t["table_id"] for t in prompt_obj.get("tables", [])}
         shard_tables = [t for t in c_tables if t.table_id in shard_tids] or c_tables
         domain = shard_tables[0].table_name.split("_")[1]
@@ -1748,7 +1749,7 @@ async def test_cegar_v8_low_score_pause_v7_critique_and_model_override_forwardin
     ship_reqs = [r for r in h.requests if r.agent_id == "ship-vault"]
     assert len(ship_reqs) == 2
     assert ship_reqs[0].model_override == "ovr-ship"
-    att2_payload = json.loads(ship_reqs[1].prompt)
+    att2_payload = extract_prompt_json(ship_reqs[1].prompt)
     assert att2_payload["prior_v7_verdict"] == {
         "score": 80,
         "findings": ["Missing Link lnk_foo"],
