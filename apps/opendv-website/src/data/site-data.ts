@@ -107,12 +107,12 @@ export const PRIMARY_NAV_LINKS: readonly NavLinkSpec[] = [
 
 export const WHATS_NEW_CARDS: readonly WhatsNewCard[] = [
 	{
-		id: "whats-new-v2-3-0",
-		badge: "v2.3.0 · Governance & Scoring",
-		title: "What's New in v2.3.0",
+		id: "whats-new-v2-4-0",
+		badge: "v2.4.0 · 100k Scaling & Federation",
+		title: "What's New in v2.4.0",
 		summary:
-			"13 Lock-In Checks & 8 Evolution Guarantees, 6-Pillar Model Quality Score with PatchSimulator, Horizon V8 & Pre-Seal Brief, and automatic Same-As Link history.",
-		href: "/blog/v2-3-0-release/",
+			"Merkle JCS storage & 1 GiB streaming archives, 5,000-table Stage 3A/3B delta waves, Git Conformance Packs with vw_port_* views, and <=150-node LOD UI.",
+		href: "/blog/v2-4-0-release/",
 		ctaLabel: "Read Changelog →",
 	},
 	{

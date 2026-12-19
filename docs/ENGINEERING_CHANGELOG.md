@@ -2,6 +2,19 @@
 
 Non-product engineering milestones for `open-dv` (`apps/opendv-website/`, `tests/`, `docs/`, `.agents/`, and CI/CD workflows). Product and runtime code changes live in [`CHANGELOG.md`](../CHANGELOG.md).
 
+## [v2.4.0] - 2026-12-19
+
+### Release Parity Synchronization (`3f9b04eb..25e9a8f8`)
+- Bumped synchronized platform version to `2.4.0` across `pyproject.toml`, `src/opendv/__init__.py`, `web/package.json`, `uv.lock`, `schemas/v2/`, [`docs/16-cli-reference.md`](16-cli-reference.md), [`docs/ARCHITECTURE.md`](ARCHITECTURE.md), [`README.md`](../README.md), [`AGENTS.md`](../AGENTS.md), [`CLAUDE.md`](../CLAUDE.md), `web/e2e/uat_89.pw.ts`, and [`CHANGELOG.md`](../CHANGELOG.md).
+
+### Verification, Benchmarks & Conformance Documentation (`docs/`, `tests/`)
+- Delivered Phase `1A`/`1B`/`1C` exam suites and `5,000`-table `@pytest.mark.benchmark` checks (`M1A`, `M1B`, `M1C`) plus full offline pytest (`1,893+` passing), `ruff`, `mypy`, `semgrep` (`0` findings), Web `typecheck`/`test` (`118 pass`), and budget-capped live E2E smoke tests.
+- Added the 4-doc `REQ-DOC-01` conformance suite ([`docs/components/conformance/`](components/conformance/README.md) + [`docs/designs/enterprise-100k-table-scaling.md`](designs/enterprise-100k-table-scaling.md)) and completed the 46-doc `/egm-drift-report` remediation pass across all 7 component suites (`25e9a8f8`).
+
+### Website & Engineering Blogs (`apps/opendv-website/`)
+- Published `/blog/enterprise-100k-table-scaling-and-federation/` with three custom accessible SVG diagrams comparing Then (`v2.3.0`) vs. Now (`v2.4.0`), tracing single-project 5,000-table scaling & Wave-2 delta overlays, walking through Git Enterprise Conformance Federation & `vw_port_*` views, and explaining key architectural tradeoffs.
+- Published `/blog/v2-4-0-release/` release notes and updated HomePage `#whats-new` highlights and blog E2E/unit suites (`23` total posts).
+
 ## [v2.3.0] - 2026-12-16
 
 ### Release Parity Synchronization (`#283`, `#284`)

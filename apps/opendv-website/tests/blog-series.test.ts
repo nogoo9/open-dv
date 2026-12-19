@@ -106,7 +106,31 @@ describe("Open-DV multi-part blog series invariants", () => {
 		);
 		expect(e2eReasoningPost?.entry.category).toBe("Architecture");
 		expect(e2eReasoningPost?.entry.lifecycle).toBe("evergreen");
-		expect(BLOG_POSTS).toHaveLength(21);
+		expect(BLOG_POSTS).toHaveLength(23);
+		const rel240 = posts.find((p) => p.entry.slug === "v2-4-0-release");
+		expect(rel240?.entry.category).toBe("Releases");
+		expect(rel240?.entry.lifecycle).toBe("point-in-time");
+		const scalingPost = posts.find(
+			(p) => p.entry.slug === "enterprise-100k-table-scaling-and-federation",
+		);
+		expect(scalingPost?.entry.category).toBe("Architecture");
+		expect(scalingPost?.entry.lifecycle).toBe("evergreen");
+		expect(scalingPost?.ast.hasMermaid).toBe(false);
+		if (!scalingPost) {
+			throw new Error(
+				"Missing enterprise-100k-table-scaling-and-federation post",
+			);
+		}
+		const scalingHtml = renderToStaticMarkup(
+			createElement(BlogPostPage, {
+				post: scalingPost,
+				allPosts: posts,
+				basePath: "/open-dv",
+			}),
+		);
+		expect(scalingHtml).toContain("then-vs-now-100k-architecture.svg");
+		expect(scalingHtml).toContain("stage3-merkle-delta-and-micro-v6.svg");
+		expect(scalingHtml).toContain("federated-conformance-and-logical-ports.svg");
 		if (!e2eReasoningPost) {
 			throw new Error("Missing end-to-end-reasoning-across-stages post");
 		}

@@ -8,6 +8,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-19
+
+### Added
+
+- **Phase 1A — In-Place Merkle JCS Persistence & Bounded-RAM Streaming Archives (`df7a2548`):**
+  - Replaced monolithic JSON blobs in `project.sqlite` with content-addressed `entity_blobs` and `entity_lookup` (`7` tables, `USER_VERSION = 1`), enabling `O(Δ)` multi-wave storage, canonical `dumps_jcs()` validation, and millisecond SQL `EXCEPT` wave diffs.
+  - Added compact `ir_sha256` references inside `.runtime/runtime.sqlite` (`RUNTIME_USER_VERSION = 6`, `9` tables adding `shard_synthesis_cache`, `27` `RuntimeCoordinationStore` SPI methods) and `O(1)` `max_run_event_seq()` event-tail lookups.
+  - Expanded `ArtifactKind` to `25` kinds (adding `core.conformance_snapshot` and `core.mounted_contract`) and added 2-pass `O(1)`-RAM streaming `.jsonl` `.opendv.zip` export/import (`<= 32 MiB` Python heap, `<= 64` shards, `1024 MiB` streamed ceiling, keeping `250 MiB` Office XML zip-bomb guards intact).
+- **Phase 1B — 5,000-Table Single-Domain Scaling & Incremental Delta Waves (`cfcbeccb`):**
+  - Added resumable metadata-first profiling (`--select-pattern`, `--exclude-pattern`, `--tables-manifest`, `ProvingRowStorePort`), indexed `capped_set` FK containment, and `O(V + E)` super-node / IDF clustering (`src/opendv/sources/_clustering_supernode.py`).
+  - Added conditional 2-phase `Stage 3A -> Stage 3B` Steiner-sharded synthesis (`src/opendv/modeling/_stage3b_z3.py`), runner semaphores (`<= 12` SDK / `<= 3` CLI) with `HTTP 429` adaptive backoff, `ShardSynthesisCachePort` fault-isolated retries, prefix-cache prompt ordering, dirty-cone Wave-`N+1` overlays (`DeltaSynthesisPlan`, `--explain-scope`, `--full-rebuild`), and partitioned V7/V8 critics.
+  - Added God-Hub-split micro-batched `:memory:` DuckDB Gate V6 (`<= 200` tables/batch, `1 GiB` limit, `src/opendv/storage/prover/_micro_batch.py`) with in-memory `SqlAstVerifier` caching, streaming sharded `dbt` emission, paginated `ColumnAccountabilityResp` (`PageMeta`), `max_inline_bytes` guards, and `:8420` Level-of-Detail (`<= 150`-node) canvas virtualization.
+- **Phase 1C — Enterprise Conformance Federation & 11-Target Lowering (`7c0ea772`):**
+  - Added conflict-free one-file-per-contract Git Enterprise Conformance Packs (`opendv registry {init,status,verify,list,publish,propose,snapshot,diff}`) with per-contract `contract_epoch`, embedded `GlossaryTermSpec` / `LockedHubGrainSpec`, and PII-free synthetic `WitnessVectorSpec` offline `Algorithm A.5` proving (`src/opendv/storage/prover/_witness_prover.py`).
+  - Added copy-on-pin `mounted_contracts` (`opendv project mount {add,list,upgrade,diff}`), `DV-CONF-001..004` symbolic gates, `EXTERNAL_READ_ONLY` vs. `HUB_FEEDER` Hub DDL splitting, `TIER_3_LOCAL_SCOPED -> sal_*` crosswalk lowering, backward-compatible `vw_port_*` Logical Port views, and cost-fenced read-only Step-7 `verification/estate_verification_pack.sql` + `dbt` `verification/estate_schema_tests.yml` (`--include-estate-tests`, `--execute-estate-tests` locally on `duckdb_local`).
+  - Expanded cross-surface parity to `118` CLI subcommands across `17` top-level entries, `125` OpenAPI operations, and `53` unique stdio MCP tools (adding `9` conformance tools) while keeping `ErrorCode` closed at `36` codes.
+
+### Changed (Pre-GA Breaking Local Workspace Upgrade)
+
+- **In-Place Merkle `project.sqlite` Schema (`USER_VERSION = 1`):** Opening a legacy pre-`2.4.0` local development `project.sqlite` database missing `entity_blobs` fails closed with `INTERNAL_SERVER_ERROR` (`reason="legacy_sqlite_schema_reset_required"`); reset or re-import into a fresh workspace.
+
+### Fixed
+
+- **MCP `artifact_put` for `core.modeling_decision` (`25e9a8f8`):** Mapped `ArtifactKind.MODELING_DECISION` to `ProjectModelingDecision` in `src/opendv/cli/_mcp_surface_project.py` to prevent unhandled `KeyError` crashes under `--capability steward_full`.
+- **Workbench Architecture Diagram & Active Docs (`25e9a8f8`):** Updated `web/src/components/GuideDiagrams.tsx` (`100 -> 118 cmds`) and synchronized active design/component docs against live `2.4.0` behavior.
+
 ## [2.3.0] - 2026-12-16
 
 ### Added

@@ -7,6 +7,7 @@ const BLOG_SLUGS = [
 	"agentic-modeling-symbolic-firewall",
 	"agentic-modeling-critics-and-evolution",
 	"dv2-agent-reference-guide",
+	"enterprise-100k-table-scaling-and-federation",
 	"end-to-end-reasoning-across-stages",
 	"vault-lock-in-constraints-and-scoring",
 	"data-vault-2-introduction",
@@ -16,6 +17,7 @@ const BLOG_SLUGS = [
 	"ontology-enriching-unstructured-docs",
 	"ontology-governance-steward-handoff",
 	"ontology-lifecycle-glossary",
+	"v2-4-0-release",
 	"v2-3-0-release",
 	"v2-2-0-release",
 	"v2-1-2-release",
@@ -103,6 +105,13 @@ test.describe("Open-DV engineering blog E2E", () => {
 			page
 				.locator(
 					'[data-blog-section="resources"] a[href="/open-dv/blog/ontology-lifecycle-glossary/"]',
+				)
+				.first(),
+		).toBeVisible();
+		await expect(
+			page
+				.locator(
+					'[data-blog-section="releases"] a[href="/open-dv/blog/v2-4-0-release/"]',
 				)
 				.first(),
 		).toBeVisible();
