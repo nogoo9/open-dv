@@ -118,7 +118,7 @@ def test_architecture_and_readme_mcp_and_surface_counts_parity() -> None:
         | set(STATE_MCP_TOOL_NAMES)
         | set(PARSING_MCP_TOOL_NAMES)
     )
-    assert len(cli_spec["subcommands"]) == 118
+    assert len(cli_spec["subcommands"]) == 119
     assert len({cmd["path"][0] for cmd in cli_spec["subcommands"]}) == 17
     assert len(MCP_TOOL_NAMES) == 30
     assert len(unique_mcp) == 53
@@ -130,6 +130,6 @@ def test_architecture_and_readme_mcp_and_surface_counts_parity() -> None:
     agents_text = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
     readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     assert "53-tool stdio MCP" in arch_text or "`53` unique tools" in arch_text
-    assert "`53` tools" in agents_text and "`118` subcommands across `17` entries" in agents_text
+    assert "`53` tools" in agents_text and "`119` subcommands across `17` entries" in agents_text
     assert "`53` unique tools" in readme_text and "`30` project" in readme_text
-    assert "`118` leaf CLI subcommands across `17` top-level entries" in readme_text
+    assert "`119` leaf CLI subcommands across `17` top-level entries" in readme_text

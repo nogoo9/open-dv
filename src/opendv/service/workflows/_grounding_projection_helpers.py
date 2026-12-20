@@ -7,6 +7,7 @@ from collections.abc import Set as AbstractSet
 
 from opendv.models import grounding as gm
 from opendv.models import ontology as om
+from opendv.models.pii_tokenizer import find_pii_spans, has_redacted_placeholder
 from opendv.models.sources import ColumnProfile
 from opendv.service.workflows import _grounding_reranker_helpers as _rh
 from opendv.service.workflows._containment_projection import (
@@ -69,8 +70,33 @@ def _row4(
         or (st.s2e.get(su) if su else None)
         or f"urn:opendv:enum:{_slug(su or lbl)}"
     )
-    obs = c.inferred_value_profile.shape.observed_enum_values
+    sh = c.inferred_value_profile.shape
+    obs = sh.observed_enum_values
     if ap12_enum is None:
+        if (
+            not obs
+            and cp is not None
+            and (
+                sh.looks_like_enum
+                or (cp.shape_stats is not None and cp.shape_stats.looks_like_enum)
+            )
+            and not _pii(c, cp)
+            and not cp.pii_tags
+            and not sh.pii_suppressed
+            and not (cp.shape_stats and cp.shape_stats.pii_suppressed)
+        ):
+            obs = [
+                vf.value
+                for vf in cp.top_value_frequencies
+                if vf.value
+                and vf.value.strip()
+                and "<MASKED_PII" not in vf.value
+                and not vf.value.startswith("<PII:")
+                and not has_redacted_placeholder(vf.value)
+                and not find_pii_spans(
+                    vf.value, col_name=cp.col_name, include_redacted_leaks=True
+                )
+            ]
         sb = ap12_source_bindings or (
             [om.ConceptTableBinding(source_id=_sid(tid), table_id=tid, col_name=c.column_name)]
             if tid

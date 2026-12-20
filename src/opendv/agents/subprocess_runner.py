@@ -25,6 +25,7 @@ from opendv.agents._subprocess_mcp import (
     build_broker_mcp_config_json,
     build_empty_mcp_config_json,
     handle_cli_retry_or_raise,
+    should_hold_text_delta,
 )
 from opendv.agents.cli_subprocess_base import (
     _MAX_CLI_FLAG_CHARS,
@@ -317,7 +318,7 @@ class SubprocessHarnessRunner(AgentHarnessPort):
             and request.agent_id in ("grounding-reranker", "glossary-bootstrapper", "document_scan")
             and resolved.source == "default"
         ):
-            resolved = resolved.model_copy(update={"model_id": "Gemini 4 Hydrogen (Low)"})
+            resolved = resolved.model_copy(update={"model_id": "gemini-4-hydrogen-low"})
         child_env = build_isolated_child_env(
             provider=self._provider,
             step=request.step,
@@ -357,6 +358,8 @@ class SubprocessHarnessRunner(AgentHarnessPort):
             run_state = {"returncode": 0, "stdout": "", "stderr": ""}
             last_result_payload = None
             seen_fine = False
+            pending_text: list[str] = []
+            text_flushed = False
 
             with IsolatedTempCwd() as temp_cwd:
                 schema_file: Path | None = None
@@ -473,6 +476,13 @@ class SubprocessHarnessRunner(AgentHarnessPort):
                             )
                         for cc in c_chunks:
                             text_deltas.append(cc)
+                            if not text_flushed:
+                                pending_text.append(cc)
+                                if should_hold_text_delta(pending_text):
+                                    continue
+                                text_flushed = True
+                                cc = "".join(pending_text)
+                                pending_text.clear()
                             self._emit(
                                 event_sink,
                                 seq_ref,
@@ -484,15 +494,22 @@ class SubprocessHarnessRunner(AgentHarnessPort):
                             last_result_payload = dict(res_obj)
 
             can_retry_init = not thought_deltas and not text_deltas and not tool_events
+            joined_text = "".join(text_deltas).strip()
+            short_text = joined_text if len(joined_text) <= 240 else ""
             if int(run_state.get("returncode") or 0) != 0:
                 raw_stderr = str(run_state.get("stderr") or "").strip()
-                payload_err = _extract_cli_error_text(last_result_payload)
+                payload_err = (
+                    _extract_cli_error_text(last_result_payload) or short_text
+                )
                 raw_stdout = str(run_state.get("stdout") or "").strip()
                 parts = [p for p in (raw_stderr, payload_err) if p]
                 err_msg = (
                     " | ".join(parts)
                     if parts
-                    else (raw_stdout or f"exit {run_state['returncode']}")
+                    else (
+                        ("" if text_deltas else raw_stdout)
+                        or f"exit {run_state['returncode']}"
+                    )
                 )
                 delay, rate_limit_attempt, init_attempt = handle_cli_retry_or_raise(
                     err_msg,
@@ -516,7 +533,11 @@ class SubprocessHarnessRunner(AgentHarnessPort):
                 primary_text_key="result" if self._provider == "claude-cli" else "response",
             )
             if payload.get("is_error") is True:
-                raw_err_msg = _extract_cli_error_text(payload) or "CLI returned error payload."
+                raw_err_msg = (
+                    _extract_cli_error_text(payload)
+                    or short_text
+                    or "CLI returned error payload."
+                )
                 delay, rate_limit_attempt, init_attempt = handle_cli_retry_or_raise(
                     raw_err_msg,
                     provider=self._provider,
@@ -533,6 +554,15 @@ class SubprocessHarnessRunner(AgentHarnessPort):
                 await self._concurrency.sleep(delay or 0.0, fallback=asyncio.sleep)
                 continue
             break
+
+        if pending_text:
+            self._emit(
+                event_sink,
+                seq_ref,
+                request,
+                "TEXT_DELTA",
+                {"delta_text": _redact_telemetry_text("".join(pending_text))},
+            )
 
         raw_structured = payload.get("structured_output")
         raw_res = (

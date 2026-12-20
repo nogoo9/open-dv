@@ -237,6 +237,12 @@ def list_project_runs(
         )
         if step is not None and state.step != step:
             continue
+        if project_service is not None and state.step == "step6" and state.status == "RUNNING":
+            from opendv.service.workflows._vault_run import reconcile_orphaned_step6_state
+
+            state = reconcile_orphaned_step6_state(
+                project_service, runtime_store, project_id, state
+            )
         runs.append(state)
     return runs
 

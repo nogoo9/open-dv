@@ -148,6 +148,20 @@ def _index_ontology_mappings(
     return concept_uris, rel_uris, enum_uris, binding_sources, table_sources, declared_bks
 
 
+def _collect_declared_pii_pairs(ontology: GraphAOntology) -> set[tuple[str, str]]:
+    """Collect (table_id, col_name) pairs declared is_pii=True on bound Graph A attributes."""
+    declared_pii: set[tuple[str, str]] = set()
+    for concept in ontology.concepts:
+        pii_attrs = {a.name.lower() for a in concept.attributes if a.is_pii}
+        if not pii_attrs:
+            continue
+        for tb in concept.table_bindings:
+            attr_key = (tb.attribute_name or tb.col_name).lower()
+            if attr_key in pii_attrs:
+                declared_pii.add((tb.table_id, tb.col_name))
+    return declared_pii
+
+
 def _collect_governance_exclusions(
     candidate: GraphAOntology,
 ) -> tuple[set[tuple[str, str]], set[tuple[str, str]], set[str], set[str]]:
@@ -298,6 +312,7 @@ def evaluate_column_accountability(
     concept_uris, rel_uris, enum_uris, binding_sources, table_sources, _ = (
         _index_ontology_mappings(ontology)
     )
+    declared_pii = _collect_declared_pii_pairs(ontology)
     confirmed_by_triple: dict[tuple[str, str, str], ColumnExclusionSpec] = {}
     confirmed_by_pair: dict[tuple[str, str], ColumnExclusionSpec] = {}
     for ex in ontology.column_exclusions:
@@ -345,7 +360,7 @@ def evaluate_column_accountability(
             )
 
             col_logical_type = map_sql_to_portable_type(cp.sql_type)
-            col_is_pii = bool(cp.pii_tags)
+            col_is_pii = bool(cp.pii_tags) or (pair in declared_pii)
 
             if c_uris or r_uris or e_uris:
                 mapped_count += 1

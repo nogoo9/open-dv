@@ -207,6 +207,9 @@ def vault_decisions_revise(
     direction: Annotated[
         str, typer.Option("--direction", help="Updated binding modeling direction.")
     ],
+    title: Annotated[
+        str | None, typer.Option("--title", help="Optional updated short decision title.")
+    ] = None,
     rationale: Annotated[
         str | None, typer.Option("--rationale", help="Updated business rationale.")
     ] = None,
@@ -228,6 +231,7 @@ def vault_decisions_revise(
     def _run(client: CliClient) -> ProjectModelingDecision:
         req = ModelingDecisionPatchReq(
             action="revise",
+            title=title,
             custom_direction=direction,
             rationale=rationale,
             scope_entities=list(scope_entity) if scope_entity is not None else None,

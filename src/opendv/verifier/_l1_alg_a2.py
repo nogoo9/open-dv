@@ -9,7 +9,8 @@ import re
 from collections.abc import Mapping, Sequence
 
 from opendv.models.domain_packs import is_standard_domain_entity_id
-from opendv.models.ontology import GraphAOntology
+from opendv.models.ontology import ConceptTableBinding, GraphAOntology
+from opendv.models.pii_tokenizer import find_pii_spans, has_redacted_placeholder
 from opendv.models.project import EvolutionLockSpec
 from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
 from opendv.models.vault_ir import (
@@ -25,6 +26,7 @@ from opendv.models.vault_ir import (
 from opendv.models.vault_ir_certified import RefTableSpec
 from opendv.verifier._l1_alg_a1 import build_profile_indexes
 from opendv.verifier._l1_link_promote_helpers import resolve_participant_src_cols
+from opendv.verifier._ontology_accountability import _collect_declared_pii_pairs
 
 _ENUM_SUFFIX_RE = re.compile(r"(?i)(?:_code|_status|_type|_tier|_grade|_category)$")
 
@@ -77,7 +79,7 @@ def _is_enum_hub_candidate(
             all_enum_shaped = False
             break
         for val in col.sample_values:
-            if val is not None and val != "<MASKED_PII>":
+            if val is not None and _is_safe_enum_val(val, col.col_name):
                 codes[val] = val
     if all_enum_shaped and len(hub.attributes) <= 2:
         return True, f"urn:opendv:enum:{slug}", codes
@@ -108,6 +110,46 @@ def _resolve_demoted_fk_pairs(
             attr_col = canon_cols[idx_c] if idx_c < len(canon_cols) else src_col
             pairs.append((attr_col, src_col))
     return pairs
+
+
+def _is_safe_enum_val(val: str | None, col_name: str) -> bool:
+    return bool(
+        val
+        and val.strip()
+        and "<MASKED_PII" not in val
+        and not val.startswith("<PII:")
+        and not has_redacted_placeholder(val)
+        and not find_pii_spans(val, col_name=col_name, include_redacted_leaks=True)
+    )
+
+
+def _select_enum_code_bindings(
+    etbs: Sequence[ConceptTableBinding],
+    col_idx: Mapping[tuple[str, str], ColumnProfile],
+    attr_col: str | None,
+) -> list[ConceptTableBinding]:
+    """Keep only the code/PK binding column per table for AP-12 multi-column enumerations."""
+    by_tbl: dict[str, list[ConceptTableBinding]] = {}
+    for tb in etbs:
+        by_tbl.setdefault(tb.table_id, []).append(tb)
+    selected: list[ConceptTableBinding] = []
+    for group in by_tbl.values():
+        if len(group) == 1:
+            selected.append(group[0])
+            continue
+        pks = [
+            ((cp.pk_ord is None, cp.pk_ord or 0, idx), tb)
+            for idx, tb in enumerate(group)
+            if (cp := col_idx.get((tb.table_id, tb.col_name))) is not None and cp.is_pk
+        ]
+        if pks:
+            pks.sort(key=lambda item: item[0])
+            selected.append(pks[0][1])
+        elif attr_col and (hit := next((tb for tb in group if tb.col_name == attr_col), None)):
+            selected.append(hit)
+        else:
+            selected.append(group[0])
+    return selected
 
 
 def materialize_bound_ontology_enums(
@@ -151,6 +193,7 @@ def materialize_bound_ontology_enums(
     seen_names = {rt.ref_name.strip().casefold() for rt in out}
     hub_slugs = {h.hub_name.removeprefix("hub_").strip().casefold() for h in retained_hubs}
     cap = max(max_enum_cardinality, 50)
+    pii_pairs = _collect_declared_pii_pairs(ontology)
 
     for en in ontology.enumerations:
         etbs = [tb for tb in en.source_table_bindings if not wave or tb.table_id in wave]
@@ -169,30 +212,44 @@ def materialize_bound_ontology_enums(
             continue
         if ref_name[4:].casefold() in hub_slugs:
             continue
+        code_tbs = _select_enum_code_bindings(etbs, col_idx, attr_col_by_enum.get(en.enum_uri))
         if any(
             (cp := col_idx.get((tb.table_id, tb.col_name))) is not None
             and cp.distinct_count_est > cap
-            for tb in etbs
+            for tb in code_tbs
         ):
             continue
         code_col = (
-            etbs[0].col_name.strip()
-            if (etbs and etbs[0].col_name.strip())
+            code_tbs[0].col_name.strip()
+            if (code_tbs and code_tbs[0].col_name.strip())
             else attr_col_by_enum.get(en.enum_uri, f"{ref_name[4:]}_code")
         )
         label_col = f"{code_col}_label" if code_col != "label" else "code_label"
         codes = dict(en.codes)
-        if not codes:
-            for tb in etbs:
+        if not codes or codes == {"DEFAULT": "Default"}:
+            codes = {}
+            for tb in code_tbs:
                 cp = col_idx.get((tb.table_id, tb.col_name))
-                if cp is not None:
-                    for val in cp.sample_values:
-                        if (
-                            val is not None
-                            and val != "<MASKED_PII>"
-                            and not val.startswith("<PII:")
-                        ):
-                            codes[val] = val
+                if (
+                    cp is None
+                    or (tb.table_id, tb.col_name) in pii_pairs
+                    or cp.pii_tags
+                    or (cp.shape_stats and cp.shape_stats.pii_suppressed)
+                ):
+                    continue
+                sh_vals = cp.shape_stats.observed_enum_values if cp.shape_stats else ()
+                if sh_vals:
+                    cand_vals: Sequence[str | None] = sh_vals
+                elif cp.top_value_frequencies:
+                    if cp.distinct_count_est > len(cp.top_value_frequencies):
+                        continue
+                    cand_vals = [vf.value for vf in cp.top_value_frequencies]
+                else:
+                    cand_vals = cp.sample_values
+                for val in cand_vals:
+                    if _is_safe_enum_val(val, cp.col_name):
+                        assert val is not None
+                        codes[val] = val
         out.append(
             RefTableSpec(
                 ref_name=ref_name,

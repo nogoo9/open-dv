@@ -47,6 +47,7 @@ from opendv.service.workflows._vault_helpers import (
     load_cegar_result,
 )
 from opendv.service.workflows._vault_run import (
+    reconcile_orphaned_step6_state,
     require_open_wave_for_interactive,
     require_prior_run_wave_mutable,
     require_step6_run,
@@ -150,7 +151,10 @@ class VaultService:
     def get_vault_run(self, project_id: str, run_id: str) -> RunStateResp:
         """Return latest RunStateResp for a Step 6 Vault run."""
         self._project.get_project_view(project_id)
-        return require_step6_run(self._runtime, project_id, run_id)
+        state = require_step6_run(self._runtime, project_id, run_id)
+        return reconcile_orphaned_step6_state(
+            self._project, self._runtime, project_id, state
+        )
 
     def get_vault_status(
         self, project_id: str, *, run_id: str | None = None, holds_only: bool = False

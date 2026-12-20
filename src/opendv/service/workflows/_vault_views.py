@@ -146,11 +146,28 @@ def build_vault_status(
             runtime_store, clean_pid, step="step6", project_service=project_service
         )
         if eff_wave is not None:
-            for cand in step6_runs:
-                cand_res = load_cegar_result(runtime_store, clean_pid, cand.run_id)
-                if cand_res is not None and cand_res.wave_number == eff_wave.wave_number:
-                    run_state = cand
-                    break
+            if eff_wave.status == "OPEN" and step6_runs:
+                newest = step6_runs[0]
+                if (
+                    newest.status in ("RUNNING", "QUEUED")
+                    and load_cegar_result(runtime_store, clean_pid, newest.run_id) is None
+                ):
+                    if newest.status == "RUNNING":
+                        from opendv.service.workflows._vault_run import (
+                            reconcile_orphaned_step6_state,
+                        )
+
+                        newest = reconcile_orphaned_step6_state(
+                            project_service, runtime_store, clean_pid, newest
+                        )
+                    if newest.status in ("RUNNING", "QUEUED"):
+                        run_state = newest
+            if run_state is None:
+                for cand in step6_runs:
+                    cand_res = load_cegar_result(runtime_store, clean_pid, cand.run_id)
+                    if cand_res is not None and cand_res.wave_number == eff_wave.wave_number:
+                        run_state = cand
+                        break
             if run_state is None and eff_wave.status == "OPEN" and step6_runs:
                 first_res = load_cegar_result(runtime_store, clean_pid, step6_runs[0].run_id)
                 if first_res is None:
@@ -173,6 +190,12 @@ def build_vault_status(
             freshness=freshness,
         )
 
+    if run_state.status == "RUNNING":
+        from opendv.service.workflows._vault_run import reconcile_orphaned_step6_state
+
+        run_state = reconcile_orphaned_step6_state(
+            project_service, runtime_store, clean_pid, run_state
+        )
     cegar_res = load_cegar_result(runtime_store, clean_pid, run_state.run_id)
     status_val = cegar_res.status if cegar_res is not None else run_state.status
     next_act: NextActionEnum | None = cegar_res.next_action if cegar_res is not None else None

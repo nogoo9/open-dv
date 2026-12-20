@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 import httpx
 
+from opendv.agents._cli_env import is_billing_error
 from opendv.agents._runner_concurrency import (
     DEFAULT_BASE_BACKOFF_SECONDS,
     DEFAULT_MAX_BACKOFF_SECONDS,
@@ -436,6 +437,7 @@ class SdkHarnessRunner(AgentHarnessPort):
                         except catch_types as exc:
                             if (
                                 rl_attempt < self._concurrency.max_rate_limit_retries
+                                and not is_billing_error(exc)
                                 and not is_auth_error(exc, provider=self._provider)
                                 and is_rate_limit_error(exc)
                             ):
@@ -525,9 +527,10 @@ class SdkHarnessRunner(AgentHarnessPort):
                 await close_sdk_client(client, used_aio=used_aio)
 
     def _sdk_turn_error(self, exc: BaseException, run_id: str) -> OpenDVError:
+        billing_err = is_billing_error(exc)
         err_code = (
             ErrorCode.AGENT_NOT_CONFIGURED
-            if is_auth_error(exc, provider=self._provider)
+            if not billing_err and is_auth_error(exc, provider=self._provider)
             else ErrorCode.AGENT_EXECUTION_FAILED
         )
         err_text = redact_telemetry_text(str(exc))
@@ -535,6 +538,7 @@ class SdkHarnessRunner(AgentHarnessPort):
             f"SDK turn failed for provider '{self._provider}': {err_text[:300]}",
             error_code=err_code,
             run_id=run_id,
+            context={"reason": "billing_exhausted"} if billing_err else None,
         )
 
 

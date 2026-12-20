@@ -141,15 +141,18 @@ def get_vault_scorecard(
         report, ir, ontology=ctx.ontology, active_decisions=active_decisions
     )
     waiver_by_rule: dict[tuple[str, str], str] = {}
-    v1b_waiver_by_rule: dict[str, str] = {}
+    v1b_waiver_by_rule: dict[str, list[str]] = {}
     for w in [*ir.justifications, *ctx.persisted_waivers]:
         waiver_by_rule[(w.rule_id, w.entity_name)] = w.waiver_id
         waiver_by_rule.setdefault((w.rule_id, "*"), w.waiver_id)
-        if w.actor == "human" or w.reviewed_by_v7:
-            v1b_waiver_by_rule.setdefault(w.rule_id, w.waiver_id)
+        if (w.actor == "human" or w.reviewed_by_v7) and w.waiver_id not in (
+            wids := v1b_waiver_by_rule.setdefault(w.rule_id, [])
+        ):
+            wids.append(w.waiver_id)
     for ow in ctx.ontology_waivers:
         waiver_by_rule[(ow.rule_id, ow.concept_uri)] = ow.waiver_id
-        v1b_waiver_by_rule.setdefault(ow.rule_id, ow.waiver_id)
+        if ow.waiver_id not in (wids := v1b_waiver_by_rule.setdefault(ow.rule_id, [])):
+            wids.append(ow.waiver_id)
 
     diags_by_rule: dict[str, list[VerifierDiagnostic]] = {}
     for d in report.all_diagnostics:
@@ -181,7 +184,7 @@ def get_vault_scorecard(
                     conflicting_decision_ids=_union_conflicts(matched),
                 )
             )
-        elif is_waivable and (v1_wid := v1b_waiver_by_rule.get(r_id)):
+        elif is_waivable and (v1_wids := v1b_waiver_by_rule.get(r_id)):
             rows.append(
                 ScorecardCheckRow(
                     gate=g_id,
@@ -191,8 +194,8 @@ def get_vault_scorecard(
                     status="WAIVED",
                     source_layer="project_sqlite",
                     waivable=True,
-                    waiver_id=v1_wid,
-                    plain_reason=f"Waived for Wave {ir.wave_number} ({v1_wid}).",
+                    waiver_id=v1_wids[0],
+                    plain_reason=f"Waived for Wave {ir.wave_number} ({', '.join(v1_wids)}).",
                 )
             )
         else:
@@ -227,14 +230,18 @@ def get_vault_scorecard(
                 if wid
                 else ("WARNING" if first.severity in ("WARN", "ADVISORY") else "BLOCKER")
             )
-            reason = first.message
+            reason = f"{first.message} ({wid})." if wid else first.message
             refs = sorted({m.entity_name for m in matched})
             conflicts = _union_conflicts(matched)
         else:
             wid = waiver_by_rule.get((ap_id, "*"))
             row_st = "WAIVED" if wid else "PASS"
             sev = "INFO"
-            reason = f"No {ap_id} anti-pattern detected."
+            reason = (
+                f"Waived for Wave {ir.wave_number} ({wid})."
+                if wid
+                else f"No {ap_id} anti-pattern detected."
+            )
             refs = []
             conflicts = []
         rows.append(

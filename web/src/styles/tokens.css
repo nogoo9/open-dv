@@ -254,12 +254,12 @@ dialog.sheet-dialog .sheet-panel {
 }
 .wb-topbar,
 .wb-footer {
-	padding: 8px 28px;
+	padding: 8px 20px;
 	background: var(--canvas);
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 14px;
+	gap: 10px;
 	flex-wrap: wrap;
 }
 .wb-topbar {
@@ -275,7 +275,7 @@ dialog.sheet-dialog .sheet-panel {
 .wb-nav-list {
 	display: flex;
 	align-items: center;
-	gap: 10px;
+	gap: 8px;
 	flex-wrap: wrap;
 	min-width: 0;
 }
@@ -797,6 +797,53 @@ button:disabled {
 @media (min-width: 768px) {
 	.mobile-only {
 		display: none !important;
+	}
+}
+@media (min-width: 1180px) {
+	.wb-topbar,
+	.wb-topbar-left,
+	.wb-topbar-right,
+	.wb-nav-list {
+		flex-wrap: nowrap;
+	}
+	.wb-topbar {
+		padding: 8px 18px;
+		gap: 8px;
+	}
+	.wb-topbar-left,
+	.wb-topbar-right,
+	.wb-nav-list {
+		gap: 6px;
+	}
+	.wb-topbar .select {
+		max-width: 185px;
+		height: 34px;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.wb-topbar-right > a.pill,
+	.wb-topbar-right > span.pill:not(.wb-topbar-rev) {
+		flex-shrink: 0;
+		padding: 3px 9px;
+	}
+	.wb-topbar-rev {
+		display: inline-block;
+		max-width: 165px;
+		min-width: 0;
+		flex-shrink: 1;
+		padding: 3px 9px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.wb-topbar .btn {
+		white-space: nowrap;
+		flex-shrink: 0;
+	}
+	.wb-topbar .nav-link {
+		padding: 5px 8px;
+		flex-shrink: 0;
 	}
 }
 @media (max-width: 1024px) {

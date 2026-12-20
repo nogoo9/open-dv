@@ -96,6 +96,7 @@ class RunCtx:
     fb_cert: CertifiedVaultIR | None = None
     prior_v8_verdict: HorizonCriticVerdict | None = None
     on_live_state: OnLiveStateFn | None = None
+    disabled_secondary_providers: set[str] = field(default_factory=set)
 
 
 def emit_run_event(

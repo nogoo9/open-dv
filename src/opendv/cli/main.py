@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import logging
 import os
 import sys
 from collections.abc import Sequence
@@ -121,11 +122,28 @@ def _ensure_utf8_stdio() -> None:
                 stream.reconfigure(encoding="utf-8", errors="replace")
 
 
+def _configure_json_logging() -> None:
+    """Keep third-party INFO logs off stdout so `--json` emits pure JSON."""
+    noisy_names = ("mcp", "uvicorn", "httpx", "httpcore", "anyio")
+    for name in noisy_names:
+        logger = logging.getLogger(name)
+        logger.setLevel(logging.WARNING)
+        for handler in logger.handlers:
+            if isinstance(handler, logging.StreamHandler) and handler.stream is sys.stdout:
+                handler.setStream(sys.stderr)
+    root_logger = logging.getLogger()
+    for handler in root_logger.handlers:
+        if isinstance(handler, logging.StreamHandler) and handler.stream is sys.stdout:
+            handler.setStream(sys.stderr)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the `opendv` CLI returning a typed `CliExitCode` integer."""
     _ensure_utf8_stdio()
     args = list(argv) if argv is not None else sys.argv[1:]
     json_flag = "--json" in args
+    if json_flag:
+        _configure_json_logging()
     try:
         rv = app(args=args, prog_name="opendv", standalone_mode=False)
         if isinstance(rv, int):

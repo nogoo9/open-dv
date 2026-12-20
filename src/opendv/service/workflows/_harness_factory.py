@@ -378,11 +378,11 @@ def resolve_secondary_critic_harness(
         if mode == "auto" and cand in ("claude-cli", "agy"):
             verified = statuses is not None and statuses.get(cand) == "VERIFIED"
             if cand == "claude-cli":
-                ant_key, _ = secret_store.get_secret_with_source(
+                ant_key, ant_src = secret_store.get_secret_with_source(
                     "ANTHROPIC_API_KEY", project_precedence=settings.secret_precedence
                 )
                 explicit = bool(
-                    ant_key
+                    (ant_key and _cred_source(ant_src) == "os_env")
                     or is_claude_bedrock_env(parent_env)
                     or (parent_env.get("OPENDV_CLAUDE_CLI_BIN") or "").strip()
                 )
@@ -390,12 +390,15 @@ def resolve_secondary_critic_harness(
                 explicit = bool((parent_env.get("OPENDV_AGY_CLI_BIN") or "").strip())
             if not (verified or explicit):
                 continue
-        cand_settings = settings.model_copy(update={"harness_provider": cand})
+        # Clear primary-family model overrides when instantiating an orthogonal critic provider.
+        cand_settings = settings.model_copy(
+            update={"harness_provider": cand, "model_overrides": {}}
+        )
         try:
             return resolve_harness(
                 cand_settings,
                 secret_store,
-                model_overrides=model_overrides,
+                model_overrides=None,
                 stream_fn=stream_fn,
                 readiness_service=readiness_service,
                 which_fn=which_fn,

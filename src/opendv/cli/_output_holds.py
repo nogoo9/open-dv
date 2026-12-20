@@ -54,30 +54,81 @@ def build_hold_remediation(project_id: str, state: RunStateResp) -> ErrorRemedia
         accept_cmd = (
             f"opendv vault horizon --project {pid_q} --run {rid_q} --action accept --wait"
         )
+        steer_action = RemediationAction(
+            actor="human",
+            label="Steer Horizon assumptions and resume",
+            command=steer_cmd,
+            requires_tty=False,
+        )
+        accept_action = RemediationAction(
+            actor="human",
+            label="Accept Horizon assumptions and resume",
+            command=accept_cmd,
+            requires_tty=False,
+        )
+        if any(
+            q.question_id in ("hq-v8-post-steer-exhausted", "hq-v8-regression")
+            for q in questions
+        ):
+            actions = [accept_action]
+            if any(
+                isinstance(q, HorizonQuestion)
+                and any(opt.option_id == "revert" for opt in q.options)
+                for q in questions
+            ):
+                actions.append(
+                    RemediationAction(
+                        actor="human",
+                        label="Revert to pre-steer schema and resume",
+                        command=(
+                            f"opendv vault horizon --project {pid_q} --run {rid_q} "
+                            "--action revert --wait"
+                        ),
+                        requires_tty=False,
+                    )
+                )
+            actions.append(steer_action)
+        else:
+            actions = [steer_action, accept_action]
         return ErrorRemediation(
             summary=(
                 f"Step 6 run '{state.run_id}' paused at Horizon Critic review "
                 f"({len(questions)} question(s))."
             ),
-            actions=[
-                RemediationAction(
-                    actor="human",
-                    label="Steer Horizon assumptions and resume",
-                    command=steer_cmd,
-                    requires_tty=False,
-                ),
-                RemediationAction(
-                    actor="human",
-                    label="Accept Horizon assumptions and resume",
-                    command=accept_cmd,
-                    requires_tty=False,
-                ),
-            ],
+            actions=actions,
         )
 
     answers = _sample_answers_for_questions(questions)
     payload_q = shlex.quote(json.dumps(answers))
     if state.step == "step4":
+        if state.phase == "glossary_approval" or any(
+            q.question_id == "glossary_approval" for q in questions
+        ):
+            show_cmd = f"opendv ontology glossary --project {pid_q} --action show"
+            approve_cmd = (
+                f"opendv ontology glossary --project {pid_q} "
+                "--action approve --expected-sha256 <draft_sha256> --wait"
+            )
+            return ErrorRemediation(
+                summary=(
+                    f"Step 4 run '{state.run_id}' paused at glossary_approval "
+                    "for steward glossary review."
+                ),
+                actions=[
+                    RemediationAction(
+                        actor="human",
+                        label="Inspect staged glossary draft",
+                        command=show_cmd,
+                        requires_tty=False,
+                    ),
+                    RemediationAction(
+                        actor="human",
+                        label="Approve staged glossary and resume discovery",
+                        command=approve_cmd,
+                        requires_tty=False,
+                    ),
+                ],
+            )
         cmd = (
             f"opendv ontology answer --project {pid_q} --run {rid_q} "
             f"--answers-json {payload_q} --wait"
@@ -215,8 +266,57 @@ def format_hold_checkpoint_lines(error: OpenDVError, *, data: Any = None) -> lis
     return lines
 
 
+def build_uncertified_remediation(project_id: str, state: RunStateResp) -> ErrorRemediation:
+    """Build actionable `ErrorRemediation` for `UNCERTIFIED_DRAFT` runs."""
+    eff_pid = (state.project_id or project_id).strip() or "<project_id>"
+    pid_q = shlex.quote(eff_pid)
+    rid_q = shlex.quote(state.run_id)
+    if state.step == "step6":
+        return ErrorRemediation(
+            summary=f"Step 6 run '{state.run_id}' ended as UNCERTIFIED_DRAFT.",
+            actions=[
+                RemediationAction(
+                    actor="human",
+                    label="Inspect vault status",
+                    command=f"opendv vault status --project {pid_q} --run {rid_q}",
+                    requires_tty=False,
+                ),
+                RemediationAction(
+                    actor="human",
+                    label="Preview uncertified draft IR",
+                    command=f"opendv vault preview --project {pid_q} --run {rid_q}",
+                    requires_tty=False,
+                ),
+                RemediationAction(
+                    actor="human",
+                    label="Inspect run logs",
+                    command=f"opendv vault logs --project {pid_q} --run {rid_q}",
+                    requires_tty=False,
+                ),
+            ],
+        )
+    return ErrorRemediation(
+        summary=f"Step 4 run '{state.run_id}' ended as UNCERTIFIED_DRAFT.",
+        actions=[
+            RemediationAction(
+                actor="human",
+                label="Inspect staged concepts",
+                command=f"opendv ontology concepts list --project {pid_q}",
+                requires_tty=False,
+            ),
+            RemediationAction(
+                actor="human",
+                label="Inspect column accountability",
+                command=f"opendv ontology accountability --project {pid_q}",
+                requires_tty=False,
+            ),
+        ],
+    )
+
+
 __all__ = [
     "build_hold_remediation",
+    "build_uncertified_remediation",
     "format_hold_checkpoint_lines",
     "resolve_hold_remediation",
 ]

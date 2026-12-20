@@ -211,7 +211,7 @@ class ProjectionState:
         su: str | None,
         source_table_bindings: Sequence[om.ConceptTableBinding] = (),
     ) -> None:
-        codes = {str(v): str(v) for v in vals[:50]} or {"DEFAULT": "Default"}
+        codes = {str(v): str(v) for v in vals[:50]}
         if eu in self.ens:
             for k, v in codes.items():
                 if k not in self.ens[eu]:

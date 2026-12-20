@@ -109,7 +109,8 @@ export function SettingsMcpTab({
 						<div key={ad.adapter_id} className="card-cream row-between">
 							<strong>{ad.display_name}</strong>
 							<span className="mono text-sm text-muted">
-								{ad.adapter_id} · {ad.fields.length} fields
+								{ad.adapter_id} · {ad.fields.length}{" "}
+								{ad.fields.length === 1 ? "field" : "fields"}
 							</span>
 						</div>
 					))}
@@ -118,14 +119,19 @@ export function SettingsMcpTab({
 				<section className="card-subtle stack-sm">
 					<h2 className="h2-serif">SKILL.md Agent Packs ({agents.length})</h2>
 					{agents.map((ag) => (
-						<div key={ag.agent_id} className="card-cream row-between">
-							<div>
+						<div
+							key={ag.agent_id}
+							className="card-cream row-between"
+							style={{ flexWrap: "nowrap", gap: 8 }}
+						>
+							<div style={{ minWidth: 0 }}>
 								<strong className="mono">{ag.agent_id}</strong>{" "}
 								<span className="pill">{ag.source}</span>
 							</div>
 							<button
 								type="button"
 								className="btn btn-sm"
+								style={{ flexShrink: 0 }}
 								onClick={() => void inspectAgent(ag.agent_id)}
 							>
 								Inspect SKILL.md

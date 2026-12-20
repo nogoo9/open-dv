@@ -97,11 +97,16 @@ def prepare_step4_turn_and_claim_lease(
     )
     snap = view.settings_snapshot
     eff_mode: DiscoveryMode = discovery_mode or snap.discovery_mode
-    budget = (
-        coalesce_prior_state_budget(STEP4_DEFAULT_BUDGET, prior_state)
-        if checkpoint is not None and prior_state is not None
-        else coalesce_snapshot_budget(STEP4_DEFAULT_BUDGET, snap)
-    )
+    snap_budget = coalesce_snapshot_budget(STEP4_DEFAULT_BUDGET, snap)
+    if checkpoint is not None and prior_state is not None:
+        prior_budget = coalesce_prior_state_budget(STEP4_DEFAULT_BUDGET, prior_state)
+        budget = HarnessBudget(
+            max_turns=max(prior_budget.max_turns, snap_budget.max_turns),
+            max_tokens=max(prior_budget.max_tokens, snap_budget.max_tokens),
+            timeout_seconds=max(prior_budget.timeout_seconds, snap_budget.timeout_seconds),
+        )
+    else:
+        budget = snap_budget
     ws_settings = settings_store.load_settings()
     harness = resolve_harness(
         snap,

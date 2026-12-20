@@ -207,6 +207,77 @@ describe("Phase 3 DDL export and Wave sealing", () => {
 		container.remove();
 	});
 
+	test("TargetDdlPanel never requests previous target file path when switching targets", async () => {
+		const requestedUrls: string[] = [];
+		globalThis.fetch = (async (input: RequestInfo | URL) => {
+			const url = typeof input === "string" ? input : input.toString();
+			requestedUrls.push(url);
+			if (url.includes("/targets/duckdb_local/files")) {
+				return new Response(
+					JSON.stringify([
+						{
+							relpath: "ddl/full_schema_w1.sql",
+							kind: "ddl",
+							size_bytes: 24,
+							sha256: "a".repeat(64),
+						},
+					]),
+				);
+			}
+			if (url.includes("/targets/dbt/files")) {
+				return new Response(
+					JSON.stringify([
+						{
+							relpath: "models/Z1_staging/stg_orders.sql",
+							kind: "dbt",
+							size_bytes: 18,
+							sha256: "b".repeat(64),
+						},
+					]),
+				);
+			}
+			if (url.includes("/targets/dbt/file?path=ddl%2Ffull_schema_w1.sql")) {
+				return new Response(JSON.stringify({ detail: "Not found" }), {
+					status: 404,
+				});
+			}
+			return new Response("SELECT 1;");
+		}) as unknown as typeof fetch;
+
+		const container = win.document.createElement("div");
+		win.document.body.appendChild(container);
+		const root = createRoot(container as unknown as Element);
+		flushSync(() => {
+			root.render(
+				createElement(TargetDdlPanel, {
+					projectId: "p1",
+					targetId: "duckdb_local",
+					compiledWaveKey: 1,
+				}),
+			);
+		});
+		await new Promise((r) => setTimeout(r, 30));
+		flushSync(() => {
+			root.render(
+				createElement(TargetDdlPanel, {
+					projectId: "p1",
+					targetId: "dbt",
+					compiledWaveKey: 1,
+				}),
+			);
+		});
+		await new Promise((r) => setTimeout(r, 30));
+		expect(
+			requestedUrls.some((u) =>
+				u.includes("/targets/dbt/file?path=ddl%2Ffull_schema_w1.sql"),
+			),
+		).toBe(false);
+		expect(container.textContent).toContain("models/Z1_staging/stg_orders.sql");
+		expect(container.textContent).not.toContain("Not found");
+		flushSync(() => root.unmount());
+		container.remove();
+	});
+
 	test("WaveSealBar seals open wave via native dialog confirmation and invokes onSealed", async () => {
 		let sealedCalled = false;
 		let confirmCalled = false;

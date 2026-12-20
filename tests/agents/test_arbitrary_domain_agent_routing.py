@@ -117,17 +117,17 @@ async def test_agy_glossary_bootstrapper_fast_model_routing_and_precedence(
         assert start_ev.payload["model_id"] == res.model_id
         return res.model_id, cmds[0]
 
-    # 1. Default routing: glossary-bootstrapper & grounding-reranker -> Gemini 4 Hydrogen (Low)
+    # 1. Default routing: glossary-bootstrapper & grounding-reranker -> gemini-4-hydrogen-low
     boot_model, boot_cmd = await _run(agent_id="glossary-bootstrapper")
-    assert boot_model == "Gemini 4 Hydrogen (Low)"
-    assert boot_cmd[boot_cmd.index("--model") + 1] == "Gemini 4 Hydrogen (Low)"
+    assert boot_model == "gemini-4-hydrogen-low"
+    assert boot_cmd[boot_cmd.index("--model") + 1] == "gemini-4-hydrogen-low"
 
     rerank_model, _ = await _run(agent_id="grounding-reranker")
-    assert rerank_model == "Gemini 4 Hydrogen (Low)"
+    assert rerank_model == "gemini-4-hydrogen-low"
 
-    # Standard packs stay on Gemini 4 Carbon (Medium)
+    # Standard packs stay on gemini-4-carbon-medium
     mate_model, _ = await _run(agent_id="ontology-first-mate")
-    assert mate_model == "Gemini 4 Carbon (Medium)"
+    assert mate_model == "gemini-4-carbon-medium"
 
     # 2. OPENDV_AGY_FAST_MODEL env override wins over default
     env_model, _ = await _run(

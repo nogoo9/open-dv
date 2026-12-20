@@ -138,7 +138,7 @@ def ontology_control(
     extra_tokens: ExtraTokensOpt = None,
     extra_timeout: ExtraTimeoutOpt = None,
 ) -> None:
-    """Send live pause, hint, or raise-budget control signal to a Step 4 run."""
+    """Send pause, hint, or raise-budget control signal to a running or paused Step 4 run."""
     run_cli_action(
         ctx,
         lambda c: c.control_ontology_run(

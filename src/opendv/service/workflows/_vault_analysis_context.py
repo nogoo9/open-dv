@@ -247,7 +247,7 @@ def load_vault_analysis_context(
     wave_id: str | None = None,
     limit: int = 50,
     offset: int = 0,
-    include_docs: bool = False,
+    include_docs: bool = True,
     include_draft: bool = False,
     ir_override: CertifiedVaultIR | None = None,
 ) -> VaultAnalysisContext:

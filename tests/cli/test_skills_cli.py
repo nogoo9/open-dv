@@ -73,6 +73,9 @@ def test_cli_skills_list_and_export(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert (
         out_dir / "opendv-copilot" / "references" / "steward-holds-and-peeks.md"
     ).is_file()
+    assert (
+        out_dir / "opendv-copilot" / "references" / "result-presentation-templates.md"
+    ).is_file()
     assert (out_dir / "data-vault-2-modeling" / "SKILL.md").is_file()
     assert (
         out_dir / "data-vault-2-modeling" / "references" / "worked-examples.md"

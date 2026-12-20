@@ -1179,7 +1179,7 @@
       ]
     },
     {
-      "help": "Send live pause, hint, or raise-budget control signal to a Step 4 run.",
+      "help": "Send pause, hint, or raise-budget control signal to a running or paused Step 4 run.",
       "http_method": "POST",
       "http_route": "/api/v1/projects/{project_id}/ontology/runs/{rid}/controls",
       "options": [
@@ -1617,7 +1617,7 @@
           "choices": null,
           "default": null,
           "flag": "--action",
-          "help": "Mode 1: emit-packet|validate|approve. Mode 2 (--project): bootstrap|approve|reject|confirm.",
+          "help": "Mode 1: emit-packet|validate|approve. Mode 2 (--project): show|bootstrap|approve|reject|confirm.",
           "name": "action",
           "required": true,
           "short": null,
@@ -2956,6 +2956,37 @@
         "project",
         "mount",
         "upgrade"
+      ]
+    },
+    {
+      "help": "List Step 4 / Step 6 runs recorded for a project.",
+      "http_method": null,
+      "http_route": null,
+      "options": [
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--project",
+          "help": "Project identifier.",
+          "name": "project",
+          "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--step",
+          "help": "Optional workflow step filter: step4 or step6.",
+          "name": "step",
+          "required": false,
+          "short": null,
+          "type": "string"
+        }
+      ],
+      "path": [
+        "project",
+        "runs"
       ]
     },
     {
@@ -6135,6 +6166,16 @@
           "help": "Updated binding modeling direction.",
           "name": "direction",
           "required": true,
+          "short": null,
+          "type": "string"
+        },
+        {
+          "choices": null,
+          "default": null,
+          "flag": "--title",
+          "help": "Optional updated short decision title.",
+          "name": "title",
+          "required": false,
           "short": null,
           "type": "string"
         },

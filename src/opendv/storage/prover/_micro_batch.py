@@ -5,8 +5,10 @@ Strictly Layer 2a: imports only opendv.models, duckdb, stdlib, and sibling stora
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
+from dataclasses import replace
 from typing import Any
 
 import duckdb
@@ -40,8 +42,10 @@ from opendv.storage.prover._real_data_prover import run_real_data_proof_pass
 from opendv.storage.prover.dyn_invariants import run_all_dyn_invariants
 from opendv.storage.prover.edge_batches import run_adversarial_batches
 from opendv.storage.sql_ast_verifier import SqlAstVerifier
-from opendv.storage.sql_compiler.compiler import SqlGlotVaultCompiler
+from opendv.storage.sql_compiler._ddl_common import qualify_name
+from opendv.storage.sql_compiler.compiler import CompiledSqlBundle, SqlGlotVaultCompiler
 
+_LOGGER = logging.getLogger(__name__)
 _RowsMap = Mapping[str, Sequence[Mapping[str, Any]]]
 _DigestsMap = Mapping[str, Mapping[str, Sequence[int]]]
 _CappedMap = Mapping[str, Sequence[str]]
@@ -159,6 +163,41 @@ def _cap_counterexamples(
     return kept
 
 
+def _invalid_esat_names(ir: CertifiedVaultIR) -> set[str]:
+    links_by_name = {lk.link_name: lk for lk in ir.links}
+    bad: set[str] = set()
+    for sat in ir.satellites:
+        if sat.sat_kind != "ESAT":
+            continue
+        parent_lnk = links_by_name.get(sat.parent_name)
+        parent_fks = {p.fk_col_name for p in parent_lnk.participants} if parent_lnk else set()
+        if parent_lnk is None or not sat.driving_keys or not (set(sat.driving_keys) < parent_fks):
+            bad.add(sat.sat_name)
+    return bad
+
+
+def _skip_invalid_esat_dml(
+    ir: CertifiedVaultIR, bdl: CompiledSqlBundle, bad_esats: Collection[str]
+) -> CompiledSqlBundle:
+    """Drop load DML for ESATs failing driving_keys ⊂ Link FKs so DV-STR-007 stays primary."""
+    if not bad_esats:
+        return bdl
+    bad_fq = {
+        qualify_name(s.zone_id, s.sat_name, bdl.physical_aliases)
+        for s in ir.satellites
+        if s.sat_name in bad_esats
+    }
+    kept = [
+        stmt
+        for stmt in bdl.dml_statements
+        if not (
+            "_prev_hk" in stmt
+            and any(stmt.lstrip().startswith(f"INSERT INTO {fq} ") for fq in bad_fq)
+        )
+    ]
+    return replace(bdl, dml_statements=kept) if len(kept) < len(bdl.dml_statements) else bdl
+
+
 def execute_micro_batched_proof(
     certified_ir: CertifiedVaultIR, profiles: Sequence[SourceProfile], *,
     compiler: SqlGlotVaultCompiler, ast_verifier: SqlAstVerifier,
@@ -217,16 +256,30 @@ def execute_micro_batched_proof(
 
     for batch in plan.batches:
         # Slice strictly BEFORE compile() and verify_sql().
-        bdl = compiler.compile(batch.ir)
-        ast_agg.extend(ast_verifier.verify_sql(bdl.full_sql, "duckdb_local", ir=batch.ir))
+        bad_esats = _invalid_esat_names(batch.ir)
+        eff_ir = (
+            batch.ir.model_copy(
+                update={
+                    "information_marts": [
+                        m
+                        for m in batch.ir.information_marts
+                        if not (m.view_kind == "ESAT_INTERVALS" and m.root_entity in bad_esats)
+                    ]
+                }
+            )
+            if bad_esats
+            else batch.ir
+        )
+        bdl = _skip_invalid_esat_dml(eff_ir, compiler.compile(eff_ir), bad_esats)
+        ast_agg.extend(ast_verifier.verify_sql(bdl.full_sql, "duckdb_local", ir=eff_ir))
         fri: dict[str, set[str]] = {}
         try:
             with timed_conn(pto) as c1:
                 bs = run_adversarial_batches(
-                    c1, batch.ir, profiles, bdl, source_rows_by_table=None, policy=policy,
+                    c1, eff_ir, profiles, bdl, source_rows_by_table=None, policy=policy,
                 )
                 p1, ce1 = run_all_dyn_invariants(
-                    c1, batch.ir, bdl.physical_aliases, bdl.stg_hd_col_map,
+                    c1, eff_ir, bdl.physical_aliases, bdl.stg_hd_col_map,
                     bs, failed_ri_edges_out=fri, truncated_parents=batch.truncated_entities,
                 )
                 smells = bs.empirical_smells
@@ -260,11 +313,11 @@ def execute_micro_batched_proof(
                     "unexpected NULLs, and empirical churn will only be caught in Step 7."
                 ),
             )}
-        elif sr and any(sr.get(b.source_table_id) for b in batch.ir.bronze_tables):
+        elif sr and any(sr.get(b.source_table_id) for b in eff_ir.bronze_tables):
             try:
                 with timed_conn(pto) as c2:
                     p2, ce2 = run_real_data_proof_pass(
-                        c2, batch.ir, profiles, bdl, source_rows_by_table=sr,
+                        c2, eff_ir, profiles, bdl, source_rows_by_table=sr,
                         table_sample_flags=sf, target_key_digests_by_table=td,
                         capped_digest_keys_by_table=cd, proving_salt=salt,
                         truncated_parents=batch.truncated_entities,
@@ -301,13 +354,13 @@ def execute_micro_batched_proof(
         ce_p2.extend(ce2)
 
         if ontology is not None and batch.cq_ids:
-            brows = prepare_bronze_rows(batch.ir, profiles, sr)
+            brows = prepare_bronze_rows(eff_ir, profiles, sr)
             try:
                 with timed_conn(timeout_seconds) as c_cq:
-                    run_vault_batch(c_cq, batch.ir, bdl, brows, bdl.dml_statements)
+                    run_vault_batch(c_cq, eff_ir, bdl, brows, bdl.dml_statements)
                     for cid in batch.cq_ids:
                         res_cq = cq_executor(
-                            c_cq, cq_by_id[cid], ontology, batch.ir, bdl.physical_aliases
+                            c_cq, cq_by_id[cid], ontology, eff_ir, bdl.physical_aliases
                         )
                         cq_bools[cid] = cq_bools.get(cid, True) and res_cq.passed
                         cq_statuses[cid] = "PASSED" if cq_bools[cid] else "FAILED"
@@ -317,10 +370,15 @@ def execute_micro_batched_proof(
                     cq_bools[cid] = False
                     cq_statuses[cid] = "FAILED"
 
-        if run_metamorphic:
+        if run_metamorphic and not bad_esats:
             suite = run_metamorphic_suite(batch.ir, profiles, source_rows_by_table=sr)
             for mk, mv in suite.results.items():
                 mr_agg[mk] = mr_agg.get(mk, True) and mv.passed
+        elif run_metamorphic and bad_esats:
+            _LOGGER.warning(
+                "Skipping metamorphic suite for batch due to invalid ESATs: %s",
+                sorted(bad_esats),
+            )
 
     for cid in plan.invalid_cq_ids:
         cq_bools[cid] = False

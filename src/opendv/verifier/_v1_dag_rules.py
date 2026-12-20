@@ -367,12 +367,15 @@ def check_v1_dag_rules(
                 parent_fks = {p.fk_col_name for p in parent_lnk.participants}
                 dk_set = set(sat.driving_keys)
                 if not dk_set or not (dk_set < parent_fks):
+                    bad = sorted(dk_set - parent_fks)
+                    inv = f" (invalid: {bad})" if bad else ""
                     diags.append(
                         v1_diag(
                             "DV-STR-007",
                             "BLOCKER",
                             sat.sat_name,
-                            f"ESAT {sat.sat_name} driving_keys must be strict subset of Link FKs.",
+                            f"ESAT {sat.sat_name} driving_keys={sorted(dk_set)}{inv} must be a "
+                            f"strict subset of Link FKs {sorted(parent_fks)}.",
                         )
                     )
 

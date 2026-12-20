@@ -11,6 +11,7 @@ from typing import Any, cast
 
 import httpx
 
+from opendv.agents._cli_env import is_billing_error
 from opendv.agents._runner_concurrency import (
     RunnerConcurrencyControl,
     is_rate_limit_error,
@@ -190,9 +191,11 @@ async def _invoke_model_once(
                     return await _call_sdk_raw(provider, client, payload)
             return await _call_sdk_raw(provider, client, payload)
         except eff_errors as exc:
+            billing_err = is_billing_error(exc)
             if (
                 concurrency is not None
                 and rl_attempt < max_retries
+                and not billing_err
                 and not is_auth_error(exc, provider=provider)
                 and is_rate_limit_error(exc)
             ):
@@ -201,13 +204,14 @@ async def _invoke_model_once(
             msg = redact_telemetry_text(str(exc))[:300]
             err_code = (
                 ErrorCode.AGENT_NOT_CONFIGURED
-                if is_auth_error(exc, provider=provider)
+                if not billing_err and is_auth_error(exc, provider=provider)
                 else ErrorCode.AGENT_EXECUTION_FAILED
             )
             raise OpenDVError(
                 f"SDK invocation failed for provider '{provider}': {msg}",
                 error_code=err_code,
                 run_id=run_id,
+                context={"reason": "billing_exhausted"} if billing_err else None,
             ) from exc
 
 

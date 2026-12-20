@@ -804,3 +804,45 @@ def test_pipe_table_aba_obfuscated_pii_and_heading_scrubbing() -> None:
     for blk in pkt.blocks:
         assert blk.block_id != "p_straddle"
         assert all("alice.steward@example.com" not in hp for hp in blk.heading_path)
+
+
+def test_profiler_enum_tokens_and_numeric_exclusion() -> None:
+    """Batch C: lowercase snake_case enums pass; TitleCase/dot/hex and non-enum numerics do not."""
+    from opendv.grounding.structured.profiler import compute_column_shape_stats
+
+    order_stats = compute_column_shape_stats(
+        ["delivered", "shipped", "invoiced", "processing", "canceled"] * 6,
+        col_name="order_status",
+        sql_type="VARCHAR",
+    )
+    assert order_stats.looks_like_enum is True
+    assert order_stats.observed_enum_values == [
+        "canceled", "delivered", "invoiced", "processing", "shipped",
+    ]
+
+    pay_stats = compute_column_shape_stats(
+        ["credit_card", "debit_card", "voucher", "boleto"] * 8,
+        col_name="payment_type",
+        sql_type="VARCHAR",
+    )
+    assert pay_stats.looks_like_enum is True
+    assert pay_stats.observed_enum_values == ["boleto", "credit_card", "debit_card", "voucher"]
+
+    for bad_vals in (
+        ["Alice", "Smith"] * 10,
+        ["john.doe", "jane.roe"] * 10,
+        ["a1b2c3d4e5f60718", "550e8400"] * 10,
+        ["A1B2C3D4", "550E8400"] * 10,
+        ["123456", "654321"] * 10,
+    ):
+        st = compute_column_shape_stats(bad_vals, col_name="misc_val", sql_type="VARCHAR")
+        assert st.observed_enum_values == [], bad_vals
+
+    for qty_col in ("product_photos_qty", "payment_installments", "payment_sequential"):
+        qs = compute_column_shape_stats([1, 2, 3] * 10, col_name=qty_col, sql_type="INTEGER")
+        assert qs.looks_like_enum is False
+        assert qs.observed_enum_values == []
+
+    num_code = compute_column_shape_stats([1, 2, 3] * 10, col_name="order_status_code", sql_type="INTEGER")
+    assert num_code.looks_like_enum is True
+    assert num_code.observed_enum_values == ["1", "2", "3"]

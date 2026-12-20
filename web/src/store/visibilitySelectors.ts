@@ -335,11 +335,16 @@ export function reduceDiscoveryProgress(
 	const sameRun = prev !== null && prev.runId === runId;
 	const baseItems = sameRun ? prev.recentItems : [];
 	const baseOverflow = sameRun ? prev.overflowCount : 0;
-	const incoming = Array.isArray(payload.recent_items)
-		? payload.recent_items.filter(
-				(x): x is string => typeof x === "string" && x.length > 0,
-			)
-		: [];
+	const seen = new Set(baseItems);
+	const incoming: string[] = [];
+	if (Array.isArray(payload.recent_items)) {
+		for (const x of payload.recent_items) {
+			if (typeof x === "string" && x.length > 0 && !seen.has(x)) {
+				seen.add(x);
+				incoming.push(x);
+			}
+		}
+	}
 	const merged = incoming.length ? [...baseItems, ...incoming] : baseItems;
 	const overflow = Math.max(0, merged.length - DISCOVERY_RECENT_ITEMS_CAP);
 	const recentItems =

@@ -3367,3 +3367,125 @@ def test_projection_target_of_prefers_physical_edge_and_matched_status() -> None
         fk_ref="nw:customers(CustomerID)",
     )
     assert st.target_of(col_no_match, cp_fk, "nw:orders") == "urn:opendv:nw:Customer"
+
+
+def test_row4_pii_gated_freq_fallback_and_no_default_placeholder() -> None:
+    """Batch C: single-col _row4 uses PII-safe top_value_frequencies and never invents DEFAULT."""
+    from opendv.models.modeling_preferences import ValueFreqItem
+    from opendv.service.workflows._grounding_projection_helpers import _row4
+
+    def _run_row4(
+        col_name: str,
+        cp: ColumnProfile,
+        obs: list[str] = (),
+        *,
+        pii_suppressed: bool = False,
+        looks_like_enum: bool = True,
+        logical_type: str = "UTF8_STRING",
+        choices: list[gm.CandidateMapping] = (),
+    ) -> dict[str, str]:
+        ont = GraphAOntology(ontology_version="0.1.0", domain_namespace="ecom", concepts=[])
+        resp = gm.GroundingResponse(
+            knowledge_source_id="stub",
+            knowledge_source_version="1.0.0",
+            knowledge_source_sha256="a" * 64,
+            engine_version="2.0.0",
+            mode_used="deterministic_only",
+            tables=[],
+        )
+        st = ProjectionState(ont=ont, resp=resp, cps={}, tmap={}, rcpts={}, locks=[])
+        col_res = gm.ColumnGroundingResult(
+            table_name="orders",
+            column_name=col_name,
+            status="MATCHED" if choices else "NO_MATCH",
+            no_match_probability=0.1 if choices else 0.9,
+            steward_summary="Enum",
+            inferred_value_profile=InferredValueProfile(
+                observed_sample_count=20,
+                non_null_count=20,
+                masked_count=0,
+                declared_logical_type=logical_type,
+                inferred_logical_type=logical_type,
+                type_confidence=1.0,
+                shape=ColumnShapeStats(
+                    profiled_non_null_count=20,
+                    distinct_ratio=0.1,
+                    looks_like_enum=looks_like_enum,
+                    observed_enum_values=list(obs),
+                    pii_suppressed=pii_suppressed,
+                ),
+            ),
+            execution_mode_used="deterministic_only",
+            selection_rule_applied="abstain",
+            choices=list(choices),
+        )
+        _row4(st, "urn:opendv:ecom:Order", col_res, cp, bk=False, tid="s:orders")
+        add_enum = next(op for op in st.dl if op.op_type == "AddEnumeration")
+        return add_enum.enumeration.codes
+
+    # Safe top_value_frequencies fallback strips masked/PII/redacted entries
+    cp_mixed = ColumnProfile(
+        col_name="order_status",
+        sql_type="VARCHAR",
+        nullable=True,
+        is_pk=False,
+        null_ratio=0.0,
+        distinct_count_est=5,
+        top_value_frequencies=[
+            ValueFreqItem(value="delivered", count=10),
+            ValueFreqItem(value="<MASKED_PII_0>", count=2),
+            ValueFreqItem(value="<PII:0123456789abcdef>", count=1),
+            ValueFreqItem(value="[REDACTED_EMAIL]", count=1),
+            ValueFreqItem(value="alice@example.com", count=1),
+        ],
+    )
+    assert _run_row4("order_status", cp_mixed) == {"delivered": "delivered"}
+
+    # pii_tags or shape_stats.pii_suppressed suppresses fallback and emits {} (not DEFAULT)
+    cp_tagged = cp_mixed.model_copy(update={"pii_tags": ["EMAIL"]})
+    assert _run_row4("order_status", cp_tagged) == {}
+    cp_supp = cp_mixed.model_copy(
+        update={"shape_stats": ColumnShapeStats(profiled_non_null_count=10, distinct_ratio=0.1, pii_suppressed=True)}
+    )
+    assert _run_row4("order_status", cp_supp) == {}
+
+    # Non-enum BIGINT grounded as code_classifier/enumeration must NOT emit top_value_frequencies
+    cp_qty = ColumnProfile(
+        col_name="product_photos_qty",
+        sql_type="BIGINT",
+        nullable=True,
+        is_pk=False,
+        null_ratio=0.0,
+        distinct_count_est=5,
+        top_value_frequencies=[ValueFreqItem(value="1", count=10), ValueFreqItem(value="2", count=8)],
+        shape_stats=ColumnShapeStats(profiled_non_null_count=20, distinct_ratio=0.1, looks_like_enum=False),
+    )
+    qty_choice = gm.CandidateMapping(
+        rank=1,
+        entry_id="urn:std:enum:photos_qty",
+        label="PhotoCountCode",
+        entry_kind="enumeration",
+        origin_kind="reference_standard",
+        confidence=gm.ConfidenceInterval(
+            point=0.9,
+            lower=0.8,
+            upper=0.95,
+            level=0.9,
+            calibration_mode="analytic_logit_normal",
+        ),
+        suggested_predicate="skos:relatedMatch",
+        semantic_context=SemanticContext(archetype="code_classifier"),
+    )
+    assert _run_row4(
+        "product_photos_qty",
+        cp_qty,
+        looks_like_enum=False,
+        logical_type="INT64",
+        choices=[qty_choice],
+    ) == {}
+
+    # Empty observed_enum_values and empty top_value_frequencies emit {} (not {"DEFAULT": "Default"})
+    cp_empty = ColumnProfile(
+        col_name="order_status", sql_type="VARCHAR", nullable=True, is_pk=False, null_ratio=0.0, distinct_count_est=3
+    )
+    assert _run_row4("order_status", cp_empty) == {}

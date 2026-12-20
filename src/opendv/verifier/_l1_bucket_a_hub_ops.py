@@ -67,8 +67,12 @@ def apply_promote_col_to_hub(
     locks: EvolutionLockSpec | None,
 ) -> tuple[DraftVaultIR, list[str], list[HorizonQuestion]]:
     """Promote a Satellite attribute into a new Hub + Link."""
-    new_hub = call.params.get("new_hub_name", "").strip()
-    new_link = call.params.get("new_link_name", "").strip()
+    new_hub = call.params.get("new_hub_name", "").strip() or (call.target_hub or "").strip()
+    src_sat = next((s for s in draft.satellites if s.sat_name == call.sat_name), None)
+    parent_name = src_sat.parent_name if src_sat else ""
+    parent_slug = parent_name.removeprefix("hub_").removeprefix("lnk_") or "parent"
+    hub_slug = new_hub.removeprefix("hub_")
+    new_link = call.params.get("new_link_name", "").strip() or f"lnk_{parent_slug}_{hub_slug}"
     key_tier = _parse_key_tier(call.params.get("key_tier", "TIER_2_ENTERPRISE_SOR"))
     if (
         not call.sat_name
@@ -94,38 +98,61 @@ def apply_promote_col_to_hub(
             ],
         )
 
-    src_sat = next((s for s in draft.satellites if s.sat_name == call.sat_name), None)
-    parent_hub = src_sat.parent_name if src_sat else (call.target_hub or "")
     source_id = (
         src_sat.source_bindings[0].source_id
         if (src_sat and src_sat.source_bindings)
         else "src"
     )
-    bk_part = BusinessKeyPart(
-        table_id=call.table_id,
-        col_name=call.source_column,
-        source_id=source_id,
-        key_tier=key_tier,
-        bkcc_value="GLOBAL" if key_tier == "TIER_1_GLOBAL_STANDARD" else source_id.upper(),
+    raw_comp = call.params.get("composite_bk_columns", "").strip()
+    bk_cols = (
+        list(dict.fromkeys(c.strip() for c in raw_comp.split(",") if c.strip()))
+        if raw_comp
+        else [call.source_column]
     )
+    bkcc_val = (
+        call.params.get("bkcc_value", "").strip()
+        or ("GLOBAL" if key_tier == "TIER_1_GLOBAL_STANDARD" else source_id.upper())
+    )
+    bk_parts = [
+        BusinessKeyPart(
+            table_id=call.table_id,
+            col_name=col_name,
+            source_id=source_id,
+            key_tier=key_tier,
+            bkcc_value=bkcc_val,
+        )
+        for col_name in bk_cols
+    ]
     hubs = list(draft.hubs)
     if not any(h.hub_name == new_hub for h in hubs):
         hubs.append(
             DraftHubSpec(
                 hub_name=new_hub,
-                business_keys=[bk_part],
+                business_keys=bk_parts,
                 key_tier=key_tier,
                 source_bindings=[
                     DraftSourceBinding(
                         source_id=source_id,
                         table_id=call.table_id,
-                        col_mappings={call.source_column: call.source_column},
+                        col_mappings={c: c for c in bk_cols},
                     )
                 ],
             )
         )
+    hub_names = {h.hub_name for h in hubs}
+    parent_hub = parent_name
+    if parent_hub and parent_hub not in hub_names:
+        parent_link = next((lnk for lnk in draft.links if lnk.link_name == parent_name), None)
+        if parent_link is not None and parent_link.participants:
+            parent_hub = parent_link.participants[0].hub_name
+        else:
+            parent_hub = ""
     links = list(draft.links)
-    if parent_hub and not any(lnk.link_name == new_link for lnk in links):
+    if (
+        parent_hub
+        and parent_hub in hub_names
+        and not any(lnk.link_name == new_link for lnk in links)
+    ):
         parent_hub_spec = next((h for h in hubs if h.hub_name == parent_hub), None)
         parent_src_cols: list[str] = []
         if parent_hub_spec is not None:
@@ -140,7 +167,7 @@ def apply_promote_col_to_hub(
                 parent_src_cols = list(
                     dict.fromkeys(bk.col_name for bk in parent_hub_spec.business_keys)
                 )
-        link_col_maps = {c: c for c in [*parent_src_cols, call.source_column]}
+        link_col_maps = {c: c for c in [*parent_src_cols, *bk_cols]}
         links.append(
             DraftLinkSpec(
                 link_name=new_link,
@@ -156,7 +183,7 @@ def apply_promote_col_to_hub(
                         hub_name=new_hub,
                         role_name="PROMOTED",
                         fk_col_name=f"hk_{new_hub.removeprefix('hub_')}",
-                        source_col_names=[call.source_column],
+                        source_col_names=bk_cols,
                     ),
                 ],
                 source_bindings=[

@@ -20,7 +20,7 @@ from opendv.cli._client_grounding import (
     execute_reject_glossary,
 )
 from opendv.cli._output import CliHandledError
-from opendv.cli._output_holds import build_hold_remediation
+from opendv.cli._output_holds import build_hold_remediation, build_uncertified_remediation
 from opendv.models import (
     AntiPatternJustification,
     ErrorCode,
@@ -201,11 +201,18 @@ class CliWorkflowMixin:
                 data=current,
             )
         if current.status == "UNCERTIFIED_DRAFT":
+            eff_pid = current.project_id or pid
             raise CliHandledError(
                 OpenDVError(
                     f"Run '{current.run_id}' ended in UNCERTIFIED_DRAFT.",
                     error_code=ErrorCode.UNCERTIFIED_DRAFT,
                     run_id=current.run_id,
+                    remediation=build_uncertified_remediation(eff_pid, current),
+                    context={
+                        "project_id": eff_pid,
+                        "step": current.step,
+                        "phase": current.phase,
+                    },
                 ),
                 data=current,
             )

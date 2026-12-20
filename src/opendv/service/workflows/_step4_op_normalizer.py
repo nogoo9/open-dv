@@ -394,6 +394,16 @@ def normalize_step4_raw_ops(
         _wrap_or_norm(
             op, "enumeration", OntologyEnumeration.model_fields, _normalize_enumeration_dict
         )
+    elif op_type == "AddEnumerationCode":
+        if op.get("description") is None:
+            fallback = op.pop("label", None)
+            if not isinstance(fallback, str) or not fallback.strip():
+                fallback = op.pop("meaning", None)
+            op["description"] = (
+                fallback.strip()
+                if isinstance(fallback, str) and fallback.strip()
+                else str(op.get("code") or "")
+            )
     elif op_type == "UpdateAttributeMetadata":
         _norm_update_attr_meta_op(op)
     if isinstance(kt := op.get("key_authority_tier"), str):

@@ -60,7 +60,7 @@ _PIPE_SEP_RE: Final[re.Pattern[str]] = re.compile(
 _SYNTHETIC_ABA_PREFIXES: Final[tuple[str, ...]] = ("1900", "2026", "0000")
 _MIN_TOKEN_ENTROPY: Final[float] = 4.2
 _ENTROPY_MIN_LEN: Final[int] = 24
-_TOKEN_STRIP_CHARS = ",;()[]{}'\"<>"
+_TOKEN_STRIP_CHARS = ",;.()[]{}'\"<>`"
 
 _EXEMPT_DOMAIN_CODE_CONTEXT_RE: Final[re.Pattern[str]] = re.compile(
     r"(?i)\b(?:icd[- ]?(?:9|10)(?:\s*cm)?|cpt|ndc|npi|loinc|rxnorm|hcpcs|drg|"

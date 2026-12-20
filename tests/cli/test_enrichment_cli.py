@@ -115,10 +115,10 @@ def _write_scanned_quote_pdf(path: Path, text: str) -> None:
     path.write_bytes(out_buf.getvalue())
 
 
-def test_cli_subcommand_count_is_118() -> None:
-    """Closed 118-subcommand CLI contract includes registry/mount/conformance commands."""
+def test_cli_subcommand_count_is_119() -> None:
+    """Closed 119-subcommand CLI contract includes registry/mount/conformance/project-runs commands."""
     spec = build_cli_spec()
-    assert len(spec["subcommands"]) == 118
+    assert len(spec["subcommands"]) == 119
 
 
 def test_cli_ontology_ground_profile_doc_json_plain_and_scan_gating(

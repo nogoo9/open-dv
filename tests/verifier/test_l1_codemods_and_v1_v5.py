@@ -3091,3 +3091,199 @@ def test_con_hub_002_skill_prompts_and_guide_budget() -> None:
     assert count_tokens(guide_txt) <= MAX_MODELING_GUIDE_TOKENS
 
 
+def test_materialize_bound_enums_ap12_code_only_and_dv_str_007_detail() -> None:
+    """Batch C: AP-12 picks PK/code col only, respects steward subsets & cap=50, enriches DV-STR-007."""
+    from opendv.models.modeling_preferences import ValueFreqItem
+    from opendv.models.ontology import (
+        CanonicalBusinessConcept,
+        ConceptAttribute,
+        ConceptTableBinding,
+        GraphAOntology,
+        OntologyEnumeration,
+    )
+    from opendv.models.sources import ColumnShapeStats
+    from opendv.models.vault_ir_certified import (
+        CertifiedLinkSpec,
+        CertifiedSatelliteSpec,
+        IRField,
+        PhysicalLayoutHints,
+    )
+    from opendv.verifier._l1_alg_a2 import materialize_bound_ontology_enums
+
+    ont = GraphAOntology(
+        ontology_version="0.1.0",
+        domain_namespace="ecom",
+        concepts=[
+            CanonicalBusinessConcept(
+                concept_uri="urn:opendv:ecom:Order",
+                concept_name="Order",
+                description="Order.",
+                key_authority_tier="TIER_3_LOCAL_SCOPED",
+                attributes=[
+                    ConceptAttribute(name="order_status", logical_type="UTF8_STRING", sql_type_hint="VARCHAR", nullable=False, is_business_key=False, is_pii=False, enum_uri="urn:opendv:enum:status"),
+                    ConceptAttribute(name="pii_tier_code", logical_type="UTF8_STRING", sql_type_hint="VARCHAR", nullable=True, is_business_key=False, is_pii=True, enum_uri="urn:opendv:enum:pii_tier"),
+                ],
+                table_bindings=[
+                    ConceptTableBinding(source_id="s", table_id="s:orders", col_name="order_status", attribute_name="order_status"),
+                    ConceptTableBinding(source_id="s", table_id="s:orders", col_name="pii_tier_code", attribute_name="pii_tier_code"),
+                ],
+            )
+        ],
+        enumerations=[
+            # AP-12 multi-column with label listed first, PK second, and DEFAULT placeholder
+            OntologyEnumeration(
+                enum_uri="urn:opendv:enum:cat_small",
+                enumeration_name="CatSmall",
+                target_reference_table="ref_cat_small",
+                codes={"DEFAULT": "Default"},
+                description="Small cat lookup.",
+                source_table_bindings=[
+                    ConceptTableBinding(source_id="s", table_id="s:cat_small", col_name="cat_english"),
+                    ConceptTableBinding(source_id="s", table_id="s:cat_small", col_name="cat_code"),
+                ],
+            ),
+            # 71-row AP-12 lookup must remain skipped under cap=50 (no bogus stub ref_*)
+            OntologyEnumeration(
+                enum_uri="urn:opendv:enum:cat_71",
+                enumeration_name="Cat71",
+                target_reference_table="ref_cat_71",
+                codes={},
+                description="71-row translation table.",
+                source_table_bindings=[
+                    ConceptTableBinding(source_id="s", table_id="s:cat_71", col_name="product_category_name"),
+                    ConceptTableBinding(source_id="s", table_id="s:cat_71", col_name="product_category_name_english"),
+                ],
+            ),
+            # Steward-curated dict containing DEFAULT key + other entry must NOT be overwritten
+            OntologyEnumeration(
+                enum_uri="urn:opendv:enum:status",
+                enumeration_name="OrderStatus",
+                target_reference_table="ref_order_status",
+                codes={"DEFAULT": "Default", "CUSTOM": "Custom"},
+                description="Curated status.",
+                source_table_bindings=[
+                    ConceptTableBinding(source_id="s", table_id="s:orders", col_name="order_status"),
+                ],
+            ),
+            # Graph A ConceptAttribute.is_pii=True must suppress profile value materialization
+            OntologyEnumeration(
+                enum_uri="urn:opendv:enum:pii_tier",
+                enumeration_name="PiiTier",
+                target_reference_table="ref_pii_tier",
+                codes={},
+                description="PII-flagged enum.",
+                source_table_bindings=[
+                    ConceptTableBinding(source_id="s", table_id="s:orders", col_name="pii_tier_code"),
+                ],
+            ),
+            # Truncated top_value_frequencies (len 10 < distinct_count_est 15) must not emit partial subset
+            OntologyEnumeration(
+                enum_uri="urn:opendv:enum:trunc_15",
+                enumeration_name="Trunc15",
+                target_reference_table="ref_trunc_15",
+                codes={},
+                description="15 distinct values with only top-10 frequencies.",
+                source_table_bindings=[
+                    ConceptTableBinding(source_id="s", table_id="s:orders", col_name="region_code"),
+                ],
+            ),
+        ],
+    )
+    tbl_small = TableProfile(
+        table_id="s:cat_small",
+        table_name="cat_small",
+        row_count_est=10,
+        columns=[
+            ColumnProfile(
+                col_name="cat_english", sql_type="VARCHAR", nullable=False, is_pk=False, null_ratio=0.0, distinct_count_est=2,
+                shape_stats=ColumnShapeStats(profiled_non_null_count=10, distinct_ratio=0.2, looks_like_enum=True, observed_enum_values=["health_beauty", "toys"]),
+            ),
+            ColumnProfile(
+                col_name="cat_code", sql_type="VARCHAR", nullable=False, is_pk=True, pk_ord=1, null_ratio=0.0, distinct_count_est=2,
+                top_value_frequencies=[ValueFreqItem(value="beleza_saude", count=6), ValueFreqItem(value="<MASKED_PII_0>", count=1)],
+            ),
+        ],
+    )
+    tbl_71 = TableProfile(
+        table_id="s:cat_71",
+        table_name="cat_71",
+        row_count_est=71,
+        columns=[
+            ColumnProfile(col_name="product_category_name", sql_type="VARCHAR", nullable=False, is_pk=True, null_ratio=0.0, distinct_count_est=71, sample_values=["beleza_saude"]),
+            ColumnProfile(col_name="product_category_name_english", sql_type="VARCHAR", nullable=True, is_pk=False, null_ratio=0.0, distinct_count_est=71, sample_values=["health_beauty"]),
+        ],
+    )
+    tbl_orders = TableProfile(
+        table_id="s:orders",
+        table_name="orders",
+        row_count_est=100,
+        columns=[
+            ColumnProfile(
+                col_name="order_status", sql_type="VARCHAR", nullable=False, is_pk=False, null_ratio=0.0, distinct_count_est=5,
+                shape_stats=ColumnShapeStats(profiled_non_null_count=100, distinct_ratio=0.05, looks_like_enum=True, observed_enum_values=["delivered", "shipped"]),
+            ),
+            ColumnProfile(
+                col_name="pii_tier_code", sql_type="VARCHAR", nullable=True, is_pk=False, null_ratio=0.0, distinct_count_est=2,
+                top_value_frequencies=[ValueFreqItem(value="VIP", count=6), ValueFreqItem(value="STD", count=4)],
+                sample_values=["VIP", "STD"],
+            ),
+            ColumnProfile(
+                col_name="region_code", sql_type="VARCHAR", nullable=True, is_pk=False, null_ratio=0.0, distinct_count_est=15,
+                top_value_frequencies=[ValueFreqItem(value=f"R{i:02d}", count=10 - (i % 5)) for i in range(10)],
+                sample_values=[f"R{i:02d}" for i in range(5)],
+            ),
+        ],
+    )
+    tbl_idx = {t.table_id: t for t in (tbl_small, tbl_71, tbl_orders)}
+    col_idx = {(t.table_id, c.col_name): c for t in tbl_idx.values() for c in t.columns}
+    refs = materialize_bound_ontology_enums(ont, [], [], col_idx, tbl_idx)
+    by_name = {r.ref_name: r for r in refs}
+    assert "ref_cat_71" not in by_name
+    assert by_name["ref_cat_small"].code_col == "cat_code"
+    assert by_name["ref_cat_small"].codes == {"beleza_saude": "beleza_saude"}
+    assert by_name["ref_order_status"].codes == {"DEFAULT": "Default", "CUSTOM": "Custom"}
+    assert by_name["ref_pii_tier"].codes == {}
+    assert by_name["ref_trunc_15"].codes == {}
+
+    # DV-STR-007 diagnostic names offending driving_keys, invalid keys, and valid Link FKs
+    ir_ok = CertifiedVaultIR(
+        project_id="p",
+        ontology_version="0.1.0",
+        wave_number=1,
+        links=[
+            CertifiedLinkSpec(
+                link_name="lnk_ab",
+                link_kind="STANDARD",
+                participants=[
+                    LinkParticipantSpec(hub_name="hub_a", role_name="A", fk_col_name="hk_a", source_col_names=["a_id"]),
+                    LinkParticipantSpec(hub_name="hub_b", role_name="B", fk_col_name="hk_b", source_col_names=["b_id"]),
+                ],
+                columns=[IRField(field_id=1, name="hk_lnk_ab", logical_type="FIXED_BINARY_32", nullable=False, is_pii=False)],
+                physical_hints=PhysicalLayoutHints(cluster_by_cols=[]),
+            )
+        ],
+        satellites=[
+            CertifiedSatelliteSpec(
+                sat_name="esat_ab",
+                sat_kind="ESAT",
+                zone_id="Z2",
+                parent_name="lnk_ab",
+                source_id="s",
+                source_table_id="s:ab",
+                driving_keys=["hk_a", "hk_bad"],
+                columns=[
+                    IRField(field_id=1, name="hk_lnk_ab", logical_type="FIXED_BINARY_32", nullable=False, is_pii=False),
+                    IRField(field_id=2, name="load_dts", logical_type="TIMESTAMP_UTC_US", nullable=False, is_pii=False),
+                    IRField(field_id=3, name="rec_src", logical_type="UTF8_STRING", nullable=False, is_pii=False),
+                ],
+                physical_hints=PhysicalLayoutHints(cluster_by_cols=[]),
+            )
+        ],
+    )
+    d007 = [d for d in verify_v1_structure(ir_ok) if d.rule_id == "DV-STR-007"]
+    assert len(d007) == 1
+    assert "driving_keys=['hk_a', 'hk_bad']" in d007[0].message
+    assert "invalid: ['hk_bad']" in d007[0].message
+    assert "['hk_a', 'hk_b']" in d007[0].message
+
+

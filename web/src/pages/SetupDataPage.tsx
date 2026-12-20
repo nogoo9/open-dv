@@ -80,6 +80,8 @@ export function SetupDataPage() {
 	const announce = useProjectStore((s) => s.announce);
 
 	const pid = proj?.project_id ?? "";
+	const latestPidRef = useRef(pid);
+	latestPidRef.current = pid;
 	const locked = Boolean(proj?.has_active_lease);
 	const route = parseAppRoute(
 		new URL(currentUrl, "http://localhost").pathname,
@@ -148,6 +150,7 @@ export function SetupDataPage() {
 				api.listSources(pid),
 				api.listDocumentMaps(pid),
 			]);
+			if (latestPidRef.current !== pid) return;
 			if (nextProj?.project_id && nextProj.settings_snapshot) {
 				setActiveProject(nextProj);
 			}

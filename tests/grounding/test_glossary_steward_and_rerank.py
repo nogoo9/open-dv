@@ -1999,7 +1999,7 @@ async def test_agy_reranker_defaults_to_flash_low_and_respects_override(
             role_kind="none",
         )
     )
-    assert seen_models == ["Gemini 4 Hydrogen (Low)", "Gemini 4 Hydrogen (Medium)"]
+    assert seen_models == ["gemini-4-hydrogen-low", "Gemini 4 Hydrogen (Medium)"]
 
 def test_validate_table_rerank_result_rejects_empty_and_incomplete_batches() -> None:
     pkts = [_sample_packet("col_a"), _sample_packet("col_b")]

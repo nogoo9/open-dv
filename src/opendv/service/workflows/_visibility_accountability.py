@@ -87,6 +87,7 @@ def _apply_staged_accountability_overlay(
     eff_limit, eff_offset = validate_page_bounds(limit, offset)
     tentative_by_pair: dict[tuple[str, str], StagedCandidateSpec] = {}
     staged_cids_by_pair: dict[tuple[str, str], list[str]] = {}
+    staged_pii_pairs: set[tuple[str, str]] = set()
 
     for cand in active_cands:
         if cand.requires_confirmation and cand.tentative_match is not None:
@@ -96,7 +97,13 @@ def _apply_staged_accountability_overlay(
         pairs: list[tuple[str, str]] = [(tb.table_id, tb.col_name) for tb in cand.table_bindings]
         for op in cand.staged_ops:
             if isinstance(op, AddConcept):
-                pairs.extend((tb.table_id, tb.col_name) for tb in op.table_bindings)
+                pii_attrs = {a.name.lower() for a in op.attributes if a.is_pii}
+                for tb in op.table_bindings:
+                    pair = (tb.table_id, tb.col_name)
+                    pairs.append(pair)
+                    attr_key = (tb.attribute_name or tb.col_name).lower()
+                    if attr_key in pii_attrs:
+                        staged_pii_pairs.add(pair)
             elif isinstance(op, AddTableBinding):
                 pairs.append((op.binding.table_id, op.binding.col_name))
             elif isinstance(op, AddEnumeration):
@@ -135,6 +142,7 @@ def _apply_staged_accountability_overlay(
                 entry.model_copy(
                     update={
                         "state": "STAGED_UNACCEPTED",
+                        "is_pii": entry.is_pii or (pair in staged_pii_pairs),
                         "staged_candidate_ids": list(s_cids),
                         "suggested_category": None,
                         "suggested_rationale": None,

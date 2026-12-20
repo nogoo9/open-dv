@@ -1361,4 +1361,127 @@ describe("Stage 2 Glossary, Holds, CodeMirror Guard & Telemetry", () => {
 		expect(pre.style.maxHeight).toBe("320px");
 		ed.unmount();
 	});
+
+	test("reduceDiscoveryProgress deduplicates replayed items, backfillLogs resets same-run buffers, and mode labels match domain_mode", async () => {
+		const base = reduceDiscoveryProgress(null, "r4-dedup", {
+			phase: "phase_b_discovery",
+			stage: "Discovering",
+			item_kind: "batch",
+			item_label: "batch_1",
+			completed: 1,
+			total: 2,
+			extracted_terms_count: 2,
+			staged_concepts_count: 2,
+			recent_items: ["Order", "Customer"],
+			turns_used: 1,
+			tokens_used: 100,
+			refresh_explorer: false,
+		});
+		const replayed = reduceDiscoveryProgress(base, "r4-dedup", {
+			phase: "phase_b_discovery",
+			stage: "Discovering",
+			item_kind: "batch",
+			item_label: "batch_2",
+			completed: 2,
+			total: 2,
+			extracted_terms_count: 3,
+			staged_concepts_count: 3,
+			recent_items: ["Order", "Customer", "Shipment", "Shipment"],
+			turns_used: 2,
+			tokens_used: 200,
+			refresh_explorer: false,
+		});
+		expect(replayed.recentItems).toEqual(["Order", "Customer", "Shipment"]);
+		expect(replayed.overflowCount).toBe(0);
+
+		// Mode labels distinguish arbitrary vs glossary
+		const arbBase = mkProject({ domain_namespace: "smoke_ns" });
+		useProjectStore.setState({
+			activeProject: {
+				...arbBase,
+				settings_snapshot: {
+					...arbBase.settings_snapshot,
+					domain_mode: "arbitrary",
+				},
+			},
+			activeStep4Run: mkRun({ run_id: "r4-mode", status: "RUNNING" }),
+			discoveryProgress: replayed,
+		});
+		const arbM = mount(createElement(LiveDiscoveryProgressPanel));
+		expect(arbM.container.textContent).toContain(
+			"Arbitrary Cold Start (smoke_ns)",
+		);
+		expect(arbM.container.textContent).not.toContain("Glossary-Guided");
+		arbM.unmount();
+
+		const glBase = mkProject({ domain_namespace: "bank_ns" });
+		useProjectStore.setState({
+			activeProject: {
+				...glBase,
+				settings_snapshot: {
+					...glBase.settings_snapshot,
+					domain_mode: "glossary",
+				},
+			},
+		});
+		const glM = mount(createElement(LiveDiscoveryProgressPanel));
+		expect(glM.container.textContent).toContain(
+			"Enterprise Glossary (bank_ns)",
+		);
+		glM.unmount();
+
+		// startRunSse with backfillLogs resets same-run discoveryProgress before replaying
+		let releaseLogs!: () => void;
+		const logGate = new Promise<void>((res) => {
+			releaseLogs = res;
+		});
+		globalThis.fetch = (async (
+			input: RequestInfo | URL,
+			init?: RequestInit,
+		) => {
+			const url = String(input);
+			if (url.includes("/logs")) {
+				await logGate;
+				return new Response(
+					JSON.stringify({ events: [], next_after_seq: 0, has_more: false }),
+					{ headers: { "Content-Type": "application/json" } },
+				);
+			}
+			if (url.includes("/events")) {
+				const stream = new ReadableStream<Uint8Array>({
+					start(controller) {
+						init?.signal?.addEventListener("abort", () => {
+							try {
+								controller.close();
+							} catch {
+								/* already closed */
+							}
+						});
+					},
+				});
+				return new Response(stream, {
+					status: 200,
+					headers: { "Content-Type": "text/event-stream" },
+				});
+			}
+			return new Response("{}");
+		}) as unknown as typeof fetch;
+
+		useProjectStore.setState({
+			sseActiveRunId: "r4-dedup",
+			discoveryProgress: replayed,
+			sseEvents: [],
+		});
+		const ssePromise = useProjectStore
+			.getState()
+			.startRunSse("custody-arb", "r4-dedup", "step4", {
+				backfillLogs: true,
+				initialLastSeq: 0,
+			});
+		expect(useProjectStore.getState().discoveryProgress).toBeNull();
+		releaseLogs();
+		await new Promise((r) => setTimeout(r, 20));
+		useProjectStore.getState().abortRunSse();
+		await ssePromise;
+	});
 });

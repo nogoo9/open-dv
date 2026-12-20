@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
+from opendv.agents._cli_env import CLAUDE_CLI_BILLING_HINT, is_billing_error
 from opendv.agents._runner_concurrency import (
     compute_backoff_delay,
     extract_retry_after_seconds,
@@ -101,6 +102,12 @@ def _extract_cli_error_text(payload: Mapping[str, Any] | None) -> str:
     return ""
 
 
+def should_hold_text_delta(pending: list[str]) -> bool:
+    """Hold short initial assistant text until it cannot be a split billing error."""
+    joined = "".join(pending)
+    return is_billing_error(joined) or len(joined) <= 160
+
+
 def handle_cli_retry_or_raise(
     err_msg: str,
     *,
@@ -116,6 +123,16 @@ def handle_cli_retry_or_raise(
     can_retry_init: bool,
 ) -> tuple[float | None, int, int]:
     """Return (sleep_seconds, next_rate_limit_attempt, next_init_attempt) or raise OpenDVError."""
+    redacted = redact_telemetry_text(err_msg)[:300]
+    # Check billing before rate-limit because _RATE_LIMIT_RE matches resource_exhausted.
+    if is_billing_error(err_msg):
+        hint = f" {CLAUDE_CLI_BILLING_HINT}" if provider == "claude-cli" else ""
+        raise OpenDVError(
+            f"{prefix}: {redacted}{hint}",
+            error_code=ErrorCode.AGENT_EXECUTION_FAILED,
+            run_id=run_id,
+            context={"reason": "billing_exhausted"},
+        )
     auth_err = is_auth_error(err_msg, provider=provider)
     if (
         rate_limit_attempt < max_rate_limit_retries
@@ -139,7 +156,7 @@ def handle_cli_retry_or_raise(
         return 1.5 * nxt, rate_limit_attempt, nxt
     err_code = ErrorCode.AGENT_NOT_CONFIGURED if auth_err else ErrorCode.AGENT_EXECUTION_FAILED
     raise OpenDVError(
-        f"{prefix}: {redact_telemetry_text(err_msg)[:300]}",
+        f"{prefix}: {redacted}",
         error_code=err_code,
         run_id=run_id,
     )
@@ -152,4 +169,5 @@ __all__ = [
     "build_broker_mcp_config_json",
     "build_empty_mcp_config_json",
     "handle_cli_retry_or_raise",
+    "should_hold_text_delta",
 ]

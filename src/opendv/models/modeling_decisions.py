@@ -64,6 +64,7 @@ class ModelingDecisionPatchReq(StrictModel):
     """Request payload for revising or revoking an existing durable modeling decision."""
 
     action: Literal["revise", "revoke"]
+    title: str | None = Field(default=None, min_length=3, max_length=160)
     custom_direction: str | None = Field(default=None, min_length=3, max_length=2000)
     rationale: str | None = Field(default=None, max_length=2000)
     scope_entities: list[str] | None = None

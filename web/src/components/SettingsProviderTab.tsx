@@ -332,7 +332,7 @@ export function SettingsProviderTab({
 				</section>
 
 				<section className="card-subtle stack-sm">
-					<h2 className="h2-serif">HarnessBudget Defaults</h2>
+					<h2 className="h2-serif">Harness Budget Defaults</h2>
 					<label className="field-col">
 						<span className="field-label">Max Turns</span>
 						<input

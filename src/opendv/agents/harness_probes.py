@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 import httpx
 
+from opendv.agents._cli_env import CLAUDE_CLI_BILLING_HINT, is_billing_error
 from opendv.agents._cli_ndjson import extract_json_from_stdout
 from opendv.agents.cli_subprocess_base import (
     IsolatedTempCwd,
@@ -301,6 +302,11 @@ async def probe_claude_cli(
         if rc == 0 and isinstance(parsed, dict) and parsed.get("is_error") is not True:
             return Tier2ProbeOutcome(kind="verified")
         combined = " | ".join(p for p in (stderr.strip(), stdout.strip()) if p) or f"exit {rc}"
+        if is_billing_error(combined):
+            return Tier2ProbeOutcome(
+                kind="transient_error",
+                error_summary=f"Billing exhausted: {redact_telemetry_text(combined)[:220]}",
+            )
         bedrock_kind: Literal["auth_failed", "transient_error"] = (
             "auth_failed" if is_auth_error(combined, provider="claude-cli") else "transient_error"
         )
@@ -314,6 +320,7 @@ async def probe_claude_cli(
         base = (raw_base or "https://api.anthropic.com").rstrip("/")
         if base.endswith("/v1"):
             base = base[:-3].rstrip("/")
+        # Zero-token /v1/models checks key validity, not API credit balance.
         url = f"{base}/v1/models?limit=1"
         headers = {
             "x-api-key": api_key.strip(),
@@ -355,6 +362,11 @@ async def probe_claude_cli(
         if resp.status_code == 200:
             return Tier2ProbeOutcome(kind="verified")
         summary = redact_telemetry_text(f"HTTP {resp.status_code}: {resp.text}")[:300]
+        if resp.status_code == 402 or is_billing_error(resp.text):
+            return Tier2ProbeOutcome(
+                kind="transient_error",
+                error_summary=f"Billing exhausted ({summary[:160]}). {CLAUDE_CLI_BILLING_HINT}",
+            )
         if resp.status_code == 401:
             return Tier2ProbeOutcome(kind="auth_failed", error_summary=summary)
         return Tier2ProbeOutcome(kind="transient_error", error_summary=summary)
@@ -381,6 +393,14 @@ async def probe_claude_cli(
                 error_summary=redact_telemetry_text(raw_msg)[:300],
             )
     combined = " | ".join(p for p in (stderr.strip(), stdout.strip()) if p) or f"exit {rc}"
+    if is_billing_error(combined):
+        return Tier2ProbeOutcome(
+            kind="transient_error",
+            error_summary=(
+                f"Billing exhausted ({redact_telemetry_text(combined)[:160]}). "
+                f"{CLAUDE_CLI_BILLING_HINT}"
+            ),
+        )
     kind: Literal["auth_failed", "transient_error"] = (
         "auth_failed" if is_auth_error(combined, provider="claude-cli") else "transient_error"
     )
