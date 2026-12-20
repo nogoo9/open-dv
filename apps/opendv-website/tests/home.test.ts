@@ -77,12 +77,18 @@ describe("Open-DV HomePage splash architecture", () => {
 			expect(html).toContain(`id="qs-tab-${id}"`);
 			expect(html).toContain(`id="qs-panel-${id}"`);
 		}
-		expect(html).toContain("uv run opendv skills list");
+		expect(html).toContain("opendv skills list");
+		expect(html).toContain("opendv skills export --target claude");
+		expect(html).toContain("opendv skills export --target agents");
+		expect(html).toContain("Try asking your agent");
 		expect(html).toContain(
-			"uv run opendv skills export --skill data-vault-2-modeling --target agents",
+			"Help me get started with open-dv — walk me through the demo project step by step.",
 		);
 		expect(html).toContain(
-			"uv run opendv skills export --skill opendv-scoring --target claude",
+			"Model the CSVs in ./data into a Data Vault and highlight any hard-to-undo decisions.",
+		);
+		expect(html).toContain(
+			"Audit my existing Data Vault project and show the top risks to fix first.",
 		);
 		expect(html).toContain(
 			"uv run opendv --json constraints analyze --project am_demo",

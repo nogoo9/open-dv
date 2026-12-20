@@ -20,7 +20,7 @@ export function TutorialsPage({
 	return (
 		<DocumentShell
 			title="Feature Tutorials — open-dv"
-			description="8 live-recorded, voiced Open-DV v2.2.0 tutorials covering the 4-Stage Web Workbench and Pure-CLI Co-Pilot (Claude Code + opendv-copilot) workflow with zoomed output commentary and closed captions."
+			description="8 live-recorded, voiced Open-DV tutorials covering the 4-Stage Web Workbench (v2.2.0) and Pure-CLI Co-Pilot (Antigravity / Gemini Helium + opendv-copilot, v2.4.0) workflow with zoomed output commentary and closed captions."
 			canonicalPath={SITE_ROUTES.tutorials}
 			activeRoute="tutorials"
 			allowYoutubeCsp={hasYoutube}
@@ -30,23 +30,24 @@ export function TutorialsPage({
 			<section className="band tour-hero-band" data-video-scope="tutorials">
 				<div className="wrap">
 					<p className="eyebrow">
-						Live App &amp; Pure-CLI Co-Pilot Tutorials · SEC Asset-Management
-						&amp; v2.2.0 Playlist
+						Live App &amp; Pure-CLI Co-Pilot Tutorials · v2.2.0 Workbench &amp;
+						v2.4.0 Antigravity CLI
 					</p>
 					<h1 className="display-title">
 						Use Open-DV end to end, <em>feature by feature</em>
 					</h1>
 					<p className="lede">
 						Eight short, voiced tutorials recorded against the live Workbench
-						and the Pure-CLI Co-Pilot (<code>Claude Code</code> +{" "}
-						<code>opendv-copilot</code>) workflow—zooming into each stage&apos;s
-						verifiable output with English <code>.vtt</code> closed captions.{" "}
+						and the Pure-CLI Co-Pilot (<code>Antigravity / agy</code> +{" "}
+						<code>Gemini Helium</code> + <code>opendv-copilot</code>)
+						workflow—zooming into each stage&apos;s verifiable output with
+						English <code>.vtt</code> closed captions.{" "}
 						<a
 							href="https://www.youtube.com/playlist?list=PLLllCgqXPINo"
 							target="_blank"
 							rel="noreferrer"
 						>
-							Watch the open-dv-py (v2.2.0) YouTube playlist
+							Watch the Open-DV YouTube playlist
 						</a>
 						.
 					</p>

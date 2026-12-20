@@ -135,6 +135,7 @@ export interface QuickStartModeTab {
 	readonly label: string;
 	readonly summary: string;
 	readonly commands: readonly string[];
+	readonly starterPrompts?: readonly string[] | undefined;
 }
 
 export interface WhatsNewCard {

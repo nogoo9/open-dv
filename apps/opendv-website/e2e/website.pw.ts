@@ -32,6 +32,36 @@ test.describe("Open-DV website E2E", () => {
 			}
 		}
 
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.goto("/open-dv/");
+		await page.locator("#qs-tab-skills").click();
+		await expect(page.locator("#qs-panel-skills")).toBeVisible();
+		const skillsMobileFit = await page.evaluate(
+			() => document.documentElement.scrollWidth <= window.innerWidth,
+		);
+		expect(skillsMobileFit).toBe(true);
+		await expect(
+			page.locator("#qs-panel-skills .copy-btn[data-copy-text]"),
+		).toHaveCount(6);
+		await expect(
+			page.locator("#qs-panel-skills .copy-btn[data-copy-text]").last(),
+		).toHaveAttribute(
+			"data-copy-text",
+			"Audit my existing Data Vault project and show the top risks to fix first.",
+		);
+		const promptBoxesFit = await page.evaluate(() => {
+			const boxes = [
+				...document.querySelectorAll<HTMLElement>(
+					'#qs-panel-skills .cmd-box[data-starter-prompt="true"]',
+				),
+			];
+			return (
+				boxes.length === 3 &&
+				boxes.every((el) => el.scrollWidth <= el.clientWidth)
+			);
+		});
+		expect(promptBoxesFit).toBe(true);
+
 		await page.setViewportSize({ width: 900, height: 900 });
 		await page.goto("/open-dv/");
 		await expect(

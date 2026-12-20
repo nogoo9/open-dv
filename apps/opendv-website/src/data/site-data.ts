@@ -53,7 +53,7 @@ export const DOC_REFS: readonly DocRef[] = [
 		label: "V2 Clean-Sheet Architecture",
 		path: "designs/v2-clean-sheet-architecture.md",
 		topic:
-			"Clean-sheet V2 architecture: 5-table project.sqlite, VaultSchemaIR v2.0, 11 targets & 36 ErrorCodes",
+			"Clean-sheet V2 architecture: 7-table project.sqlite, VaultSchemaIR v2.0, 11 targets & 36 ErrorCodes",
 	},
 	{
 		id: "v2-ui",

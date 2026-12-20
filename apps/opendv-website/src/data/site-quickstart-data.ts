@@ -40,11 +40,16 @@ export const QUICKSTART_MODES: readonly QuickStartModeTab[] = [
 		id: "skills",
 		label: "Standalone Skills",
 		summary:
-			"Export 8 bundled skills (including opendv-copilot, opendv-constraints, opendv-scoring, and opendv-conformance) into coding agents with zero project DB required.",
+			"Export all 8 bundled skills — led by the guided opendv-copilot front door — into Claude Code, Antigravity, or Cursor with zero project DB required.",
 		commands: [
-			"uv run opendv skills list",
-			"uv run opendv skills export --skill data-vault-2-modeling --target agents",
-			"uv run opendv skills export --skill opendv-scoring --target claude",
+			"opendv skills list",
+			"opendv skills export --target claude",
+			"opendv skills export --target agents",
+		],
+		starterPrompts: [
+			"Help me get started with open-dv — walk me through the demo project step by step.",
+			"Model the CSVs in ./data into a Data Vault and highlight any hard-to-undo decisions.",
+			"Audit my existing Data Vault project and show the top risks to fix first.",
 		],
 	},
 ];

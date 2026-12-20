@@ -130,7 +130,9 @@ describe("Open-DV multi-part blog series invariants", () => {
 		);
 		expect(scalingHtml).toContain("then-vs-now-100k-architecture.svg");
 		expect(scalingHtml).toContain("stage3-merkle-delta-and-micro-v6.svg");
-		expect(scalingHtml).toContain("federated-conformance-and-logical-ports.svg");
+		expect(scalingHtml).toContain(
+			"federated-conformance-and-logical-ports.svg",
+		);
 		if (!e2eReasoningPost) {
 			throw new Error("Missing end-to-end-reasoning-across-stages post");
 		}

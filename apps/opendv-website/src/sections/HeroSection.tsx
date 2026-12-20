@@ -63,7 +63,7 @@ export function HeroSection({
 								href={withBase(SITE_ROUTES.tutorials, basePath)}
 								style={{ fontWeight: 500 }}
 							>
-								watch 8 live Workbench tutorials →
+								watch 8 live Workbench &amp; CLI tutorials →
 							</a>
 						</p>
 					</div>
