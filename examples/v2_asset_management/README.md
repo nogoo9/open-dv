@@ -31,7 +31,7 @@ uv run opendv source attach --project am_v2_demo --kind pdf --uri data/public_am
 uv run opendv source note --project am_v2_demo --path data/public_am/am_stewardship_domain_notes.md
 
 # 4. Inspect PDF sections + run ontology discovery + Query Ask FIBO + Build 5-Zone VaultSchemaIR v2.0
-uv run opendv --json ontology docs --action sections --doc data/public_am/am_custody_and_voting_guide.pdf
+uv run opendv --json ontology docs sections --doc data/public_am/am_custody_and_voting_guide.pdf
 uv run opendv ontology fibo-qa --query "Securities Holding Issuer Yield Curve" --top-k 5
 uv run opendv ontology construct --project am_v2_demo --discovery-mode incremental_new --steward-control structural --wait
 uv run opendv vault build --project am_v2_demo --policy balanced --wait

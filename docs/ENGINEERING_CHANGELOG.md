@@ -2,7 +2,7 @@
 
 Non-product engineering milestones for `open-dv` (`apps/opendv-website/`, `tests/`, `docs/`, `.agents/`, and CI/CD workflows). Product and runtime code changes live in [`CHANGELOG.md`](../CHANGELOG.md).
 
-## [v2.4.0] - 2026-12-19
+## [v2.4.0] - 2026-12-20
 
 ### Release Parity Synchronization (`3f9b04eb..25e9a8f8`)
 - Bumped synchronized platform version to `2.4.0` across `pyproject.toml`, `src/opendv/__init__.py`, `web/package.json`, `uv.lock`, `schemas/v2/`, [`docs/16-cli-reference.md`](16-cli-reference.md), [`docs/ARCHITECTURE.md`](ARCHITECTURE.md), [`README.md`](../README.md), [`AGENTS.md`](../AGENTS.md), [`CLAUDE.md`](../CLAUDE.md), `web/e2e/uat_89.pw.ts`, and [`CHANGELOG.md`](../CHANGELOG.md).
@@ -14,6 +14,9 @@ Non-product engineering milestones for `open-dv` (`apps/opendv-website/`, `tests
 ### Website & Engineering Blogs (`apps/opendv-website/`)
 - Published `/blog/enterprise-100k-table-scaling-and-federation/` with three custom accessible SVG diagrams comparing Then (`v2.3.0`) vs. Now (`v2.4.0`), tracing single-project 5,000-table scaling & Wave-2 delta overlays, walking through Git Enterprise Conformance Federation & `vw_port_*` views, and explaining key architectural tradeoffs.
 - Published `/blog/v2-4-0-release/` release notes and updated HomePage `#whats-new` highlights and blog E2E/unit suites (`23` total posts).
+- Overhauled public agent skills (`.agents/skills/opendv-copilot/` ask-first workflows, `references/result-presentation-templates.md`, synced CLI command parity across all `8` wheel-bundled skills) and added starter-prompt copy buttons in `apps/opendv-website` `QuickStartSection`.
+- Re-recorded `tut-09-copilot-real-screen` live using Antigravity CLI (`agy v1.6.1`, Gemini Helium High) on the public CC0 Olist dataset (`10:21`, 26 beats, 113 captions, YouTube `XxZgInVZDkQ`), updated `youtube-ids.json` / `TutorialsPage.tsx` / `tutorials-data.json`, and updated `scripts/video/` recording and post-processing tools (clean under `ruff`).
+- Added trace-audit regression suites (`tests/agents/test_billing_errors.py`, `tests/modeling/test_batch_b_regressions.py`, mock-free `tests/service/test_trace_audit_regressions.py`), fixed `mypy` narrowing in `src/opendv/verifier/_l1_alg_a2.py`, and synced `119`-command parity across `README.md`, `AGENTS.md`, `CLAUDE.md`, `SECURITY.md`, `ROADMAP.md`, `docs/ARCHITECTURE.md`, and `docs/guide/`.
 
 ## [v2.3.0] - 2026-12-16
 

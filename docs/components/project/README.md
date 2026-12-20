@@ -6,7 +6,7 @@ The **Project State Component** (`src/opendv/project/`, Layer 2 + Layer-1 `model
 
 ```mermaid
 flowchart TB
-    L5["Layer 5: REST (:8420), CLI (118 subcommands / 17 entries), Unified stdio MCP"] --> L4["Layer 4: OpenDVService, Streaming .opendv.zip Bundles, Workflows"]
+    L5["Layer 5: REST (:8420), CLI (119 subcommands / 17 entries), Unified stdio MCP"] --> L4["Layer 4: OpenDVService, Streaming .opendv.zip Bundles, Workflows"]
     L4 --> CORE["Layer 2 (project/core/): ProjectService, Wave Lifecycle, Lease Fencing, Artifact Policies, Blob GC"]
     CORE --> OS["project/_os/: Cross-OS File Mutexes, Win32/POSIX ACLs, Tri-State Liveness"]
     CORE --> PS["ProjectStore SPI (13 methods)<br/>SqliteProjectStore -> project.sqlite (7 tables WAL + Merkle JCS)"]

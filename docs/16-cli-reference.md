@@ -269,7 +269,7 @@ Start Step 4 ontology construction discovery run.
 
 ### `opendv ontology control`
 
-Send live pause, hint, or raise-budget control signal to a Step 4 run.
+Send pause, hint, or raise-budget control signal to a running or paused Step 4 run.
 
 - **HTTP Route:** `POST /api/v1/projects/{project_id}/ontology/runs/{rid}/controls`
 
@@ -373,7 +373,7 @@ Stateless glossary packet/validation/approval (Mode 1) or managed steward gate (
 
 | Option | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `--action` | `string` | yes | — | Mode 1: emit-packet|validate|approve. Mode 2 (--project): bootstrap|approve|reject|confirm. |
+| `--action` | `string` | yes | — | Mode 1: emit-packet|validate|approve. Mode 2 (--project): show|bootstrap|approve|reject|confirm. |
 | `--project` | `string` | no | — | Optional project ID for managed Mode-2 lifecycle. |
 | `--mode` | `string` | no | `cold_start` | Bootstrap mode: cold_start or additive_patch. |
 | `--profile` | `path` | no | — | Path to ProfileBundle JSON (Mode 1). |
@@ -665,6 +665,17 @@ Upgrade pinned mounted contracts while enforcing epoch monotonicity.
 | `--from-bundle` | `path` | no | — | Path to an exported .opendv.zip bundle. |
 | `--registry-path` | `path` | no | — | Optional conformance registry directory. |
 | `--wave` | `string` | no | — | Target wave identifier. |
+
+### `opendv project runs`
+
+List Step 4 / Step 6 runs recorded for a project.
+
+- **Execution:** Local / In-process
+
+| Option | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `--project` | `string` | yes | — | Project identifier. |
+| `--step` | `string` | no | — | Optional workflow step filter: step4 or step6. |
 
 ### `opendv project settings set`
 
@@ -1409,6 +1420,7 @@ Revise an ACTIVE decision, superseding it with a new ACTIVE decision.
 | `--decision-id` | `argument:string` | yes | — | Decision identifier to revise. |
 | `--project` | `string` | yes | — | Project identifier. |
 | `--direction` | `string` | yes | — | Updated binding modeling direction. |
+| `--title` | `string` | no | — | Optional updated short decision title. |
 | `--rationale` | `string` | no | — | Updated business rationale. |
 | `--scope-entity` | `string` | no | — | Replacement Vault entity scope (repeatable). |
 | `--scope-table` | `string` | no | — | Replacement source table scope (repeatable). |

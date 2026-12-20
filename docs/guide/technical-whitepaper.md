@@ -2,7 +2,7 @@
 
 Open-DV V2 pairs bounded AI agents with deterministic compilers and an in-memory proof sandbox so enterprises can build, score, and evolve audit-proof Data Vault 2.0 warehouses across 11 targets without letting an LLM author unchecked production SQL.
 
-> Architecture Specification · Version 2.3.0 · Apache-2.0 License · Audience: Chief Data Officers, CTOs, Risk & Compliance Leaders, Data Platform Architects, and Analytics Engineers
+> Architecture Specification · Version 2.4.0 · Apache-2.0 License · Audience: Chief Data Officers, CTOs, Risk & Compliance Leaders, Data Platform Architects, and Analytics Engineers
 
 ## Executive Summary
 
@@ -48,14 +48,14 @@ Open-DV resolves this paradox with a strict separation of duties: **AI agents pr
 
 ### How Open-DV Compares
 
-| Capability | Manual Data Vault 2.0 or dbt | Traditional Star / Kimball ETL | Unguarded Prompt-to-SQL | Open-DV V2 (v2.3.0) |
+| Capability | Manual Data Vault 2.0 or dbt | Traditional Star / Kimball ETL | Unguarded Prompt-to-SQL | Open-DV V2 (v2.4.0) |
 | :--- | :--- | :--- | :--- | :--- |
 | Multi-Source Semantics | Months of workshops; drifts from real files. | Conformed dimensions fracture on new feeds. | Guesses silently on colliding column names. | Explicit business graph, human holds, and key scopes. |
 | Policy Document Lineage | Detached wiki or PDF rules outside code. | Untracked outside the warehouse build. | Invents policy quotes or leaks sensitive text. | Byte-verified PDF quote hashes pinned to concepts. |
 | Cross-Dialect Portability | Hand-ported SQL per cloud platform. | Coupled to warehouse-specific procedures. | Unchecked dialect drift across engines. | Single verified blueprint lowered cleanly to 11 targets. |
 | Day-2 Evolution | Manual regression testing before changes. | Table locks and destructive Type-2 rewrites. | Overwrites earlier tables or breaks prior hashes. | Sealed waves, additive extensions, and 13 lock-in checks. |
 
-Every Open-DV project moves through four transparent stages shared identically across the local web Workbench (`:8420`), the `105`-subcommand CLI (`opendv`), and the Model Context Protocol (`MCP`) server (`opendv mcp serve`):
+Every Open-DV project moves through four transparent stages shared identically across the local web Workbench (`:8420`), the `119`-subcommand CLI (`opendv`), and the Model Context Protocol (`MCP`) server (`opendv mcp serve`):
 
 [diagram:workflow-4stage]
 
@@ -143,9 +143,9 @@ Every backend module under `src/opendv/` obeys a strict downward **Directed Acyc
 | :--- | :--- | :--- |
 | Layer 1 · Contracts | `models/` | Strict Pydantic v2 **Data Transfer Objects** (`DTO`s: `GraphAOntology`, `VaultSchemaIR v2.0`, `DomainPack`, `EvolutionLockSpec`, `ConstraintReport`, `ModelScoreReport`), RFC 8785 JCS hashing, archive guards, `36` `ErrorCode`s, and `8` `CliExitCode`s. Zero upward imports. |
 | Layer 2 · Pure Engines | `project/`, `grounding/`, `sources/`, `parsing/`, `constraints/`, `scoring/`, `verifier/`, `storage/` | Split SQLite **Write-Ahead Log** (`WAL`) stores, `5` bundled JCS packs, `HybridRecallIndex`, Split Conformal calibration, `FastRFD`/`AIND`, SAP DDIC & query-log miner, **13 Lock-In Constraints** (`CON-*`), **6-Pillar Scoring**, `L1`, `V1–V6b` + `V1b`, AST emitters, `EVAL-AST-01`, and DuckDB prover. |
-| Layer 3 · AI Orchestration | `agents/`, `modeling/` | Harness adapters (`agy`, `claude-cli`, `claude`, `gemini`), `Budget Meter`, read-only scouts, 3-Loop **CEGAR**, cluster sharding, `PatchSimulator`, blind **Multi-Model Adversarial Debate** (`M-MAD`), `V8` Horizon Critic, and `7` bundled skills. |
+| Layer 3 · AI Orchestration | `agents/`, `modeling/` | Harness adapters (`agy`, `claude-cli`, `claude`, `gemini`), `Budget Meter`, read-only scouts, 3-Loop **CEGAR**, cluster sharding, `PatchSimulator`, blind **Multi-Model Adversarial Debate** (`M-MAD`), `V8` Horizon Critic, and `8` bundled skills. |
 | Layer 4 · Workflow Facade | `service/` | `OpenDVService` and lightweight `VaultAnalysisService`, CAS concurrency, active learning, document Checks 1–6, `FreshnessEnvelope`, `.opendv.zip` v2 bundles, OS keyring secrets, opt-in Pre-Seal Brief, and **Server-Sent Event** (`SSE`) progress streams. |
-| Layer 5 · Thin Transports | `api/`, `cli/` | Loopback FastAPI + SSE server (`:8420`), `105`-subcommand `opendv` CLI across `16` top-level entries (`cli-spec.json`), and scoped `stdio` MCP (`opendv mcp serve`, `44` tools). |
+| Layer 5 · Thin Transports | `api/`, `cli/` | Loopback FastAPI + SSE server (`:8420`), `119`-subcommand `opendv` CLI across `17` top-level entries (`cli-spec.json`), and scoped `stdio` MCP (`opendv mcp serve`, `53` tools). |
 
 ## 2. Three-Tier Key Authority & BKCC Resolution
 
@@ -216,7 +216,7 @@ Every Hub seeds sentinel rows for **Zero Unknown** (`0x00...00` for missing opti
 - **Zero-PII synthesis & structural survey** (`S6-02`): Stage `S6-01` (pre-prompt sanitization) tokenizes identifiers to `<PII:16hex>`, enforces a `40,000`-token context limit (automatically sharding above `40` tables or `150` columns into 1-hop Hub clusters), and overwrites any AI-submitted waiver field (`actor="agent"`, `reviewed_by_v7=False`) so agents cannot forge steward approvals. Stage `S6-02` runs a deterministic zero-token survey (across structural patterns `P1–P4`: survivorship, bridge paths, link volatility, and lookup vs. Satellite choices) before calling any LLM.
 - **Loop 1 — Draft & Merge:** `@ship-vault` (`allowed_tools: []`) emits declarative `DraftVaultIR` JSON (`L0` LLM drafting prompt widens unlocked non-provenance numerics to `INT64`/`DECIMAL(18+, scale)` by default) alongside optional uncommitted `PENDING_STEWARD` suggestions.
 - **Loop 2 — Fixpoint Codemods & Symbolic Firewall** (`L1`): `run_l1_codemods` (`max_passes = 3`, halting when JCS digests stabilize) executes deterministically in order: `Alg A.9a` (Wave-2 extension routing to `sat_*_ext_v2`) -> `Alg A.4` (explicit `BKCC` bindings and splitting sparse `< 95%` non-null FKs) -> `Alg A.2` (demoting `<= 20`-value lookup codes to `ref_*`) -> `Alg A.3` (**Effectivity Satellites** `esat_*` when link churn `> 0.05` plus `auto_sal_esat=True` attaching `esat_sal_*` history on `sal_*` Same-As Links) -> `Alg A.1` (mandatory `sat_kind="PII"` isolation and splitting high-velocity feeds `>= 50 MiB/day`). Static gates `V1–V6b` + `Gate V1b` + `EVAL-AST-01` verify topology and `100%` column triage in milliseconds. (`widen_narrow_numerics=False` keeps `L1` integer widening opt-in.)
-- **Loop 3 — Dynamic In-Memory DuckDB Prover & Lexicographic Energy:** Gate `V6` executes Zones `Z0–Z4` inside an isolated `:memory:` DuckDB sandbox (`512 MB` RAM, `threads=2`, external access disabled, configuration locked, `30.0s` cap), running real sample rows twice (`Run 1` then `Run 2`) and requiring `delta = 0` duplicates and `0` PII rows in `Z3`/`Z4`. Synthesis minimizes lexicographic error energy `E = 100 * fail(V1..V6) + 10 * fail(V6b) + max(0, floor_V7 - score_V7)`, guaranteeing AI critics never run until all deterministic proofs pass (`k_max = 4`, `v7_floor = 90` in `balanced`; `k_max = 6`, `v7_floor = 95` in `strict`).
+- **Loop 3 — Dynamic In-Memory DuckDB Prover & Lexicographic Energy:** Gate `V6` executes Zones `Z0–Z4` inside an isolated `:memory:` DuckDB sandbox (`1 GB` RAM, `threads=2`, external access disabled, configuration locked, `30.0s` cap, micro-batched `<= 200` tables/batch), running real sample rows twice (`Run 1` then `Run 2`) and requiring `delta = 0` duplicates and `0` PII rows in `Z3`/`Z4`. Synthesis minimizes lexicographic error energy `E = 100 * fail(V1..V6) + 10 * fail(V6b) + max(0, floor_V7 - score_V7)`, guaranteeing AI critics never run until all deterministic proofs pass (`k_max = 4`, `v7_floor = 90` in `balanced`; `k_max = 6`, `v7_floor = 95` in `strict`).
 
 [diagram:cegar-3loop]
 
@@ -238,7 +238,7 @@ Every Hub seeds sentinel rows for **Zero Unknown** (`0x00...00` for missing opti
 
 ### The 15 Non-Negotiable Architecture Invariants
 
-Every change to `open-dv` satisfies fifteen continuous CI invariants covering: **Vault correctness** (`1` zero unverified LLM SQL, `2` `100%` column accountability, `3` Algorithm A.5 keys with `BKCC` and `-1`/`-2` sentinels, `4` insert-only Raw Vault `INV-01..06`, `5` additive Day-2 evolution), **Provenance & privacy** (`6` span-grounded quotes, `7` fail-closed PII masking, `13` guarded read-only ingestion adapters), and **Architecture & parity** (`8` canonical JSON determinism, `9` schema-generated contracts, `10` strict 5-layer DAG, `11` typed `ProblemDetails` across `36` `ErrorCode`s, `12` `105`-command `opendv` CLI, `14` fenced WAL locks, and `15` cross-document component parity).
+Every change to `open-dv` satisfies fifteen continuous CI invariants covering: **Vault correctness** (`1` zero unverified LLM SQL, `2` `100%` column accountability, `3` Algorithm A.5 keys with `BKCC` and `-1`/`-2` sentinels, `4` insert-only Raw Vault `INV-01..06`, `5` additive Day-2 evolution), **Provenance & privacy** (`6` span-grounded quotes, `7` fail-closed PII masking, `13` guarded read-only ingestion adapters), and **Architecture & parity** (`8` canonical JSON determinism, `9` schema-generated contracts, `10` strict 5-layer DAG, `11` typed `ProblemDetails` across `36` `ErrorCode`s, `12` `119`-command `opendv` CLI, `14` fenced WAL locks, and `15` cross-document component parity).
 
 ## 4. Day-2 Wave Evolution & EVO-01..08 Guarantees
 
@@ -270,7 +270,7 @@ Every change to `open-dv` satisfies fifteen continuous CI invariants covering: *
 
 ## 5. 10k-Table Scale, :memory: Sample-Row Proof & 11 Targets
 
-**Executive Takeaway:** Real enterprise estates span thousands of tables—too large to fit inside any AI context window or browser diagram at once. Open-DV scales from a single spreadsheet to `10,000+` tables by organizing every warehouse into five standard zones, paginating UI slices under `150 KB`, sharding synthesis into 1-hop Hub clusters, and compiling one certified blueprint identically across **11 database, dbt, and open-table targets**.
+**Executive Takeaway:** Real enterprise estates span thousands of tables—too large to fit inside any AI context window or browser diagram at once. Open-DV scales from a single spreadsheet to `5,000` tables per domain (`100,000+` federated across Git Conformance Packs) by organizing every warehouse into five standard zones, paginating UI slices under `150 KB`, sharding synthesis into 1-hop Hub clusters, and compiling one certified blueprint identically across **11 database, dbt, and open-table targets**.
 
 [diagram:zones-z0-z4]
 
@@ -288,7 +288,7 @@ Every change to `open-dv` satisfies fifteen continuous CI invariants covering: *
 
 ### Scaling Mechanics & 11 Deterministic Compilation Targets
 
-- **Paginated slices, cluster sharding & interactive vs. CI DuckDB bounds:** Server-side `PageMeta` pagination caps responses (`<= 200` items, 3-hop graph slices `<= 60` nodes, `< 150 KB`), `DraftShardIR` shards large schemas deterministically, `sql_compiler/entity_ddl.py` generates per-entity DDL on demand, and two `:memory:` DuckDB modes cover fast UI previews (`sample_proof.py`: `128 MB` RAM, `20` tables, `15` rows, `10.0s`) and full Gate `V6` proving (`duckdb_prover.py`: `512 MB` RAM, `30.0s`).
+- **Paginated slices, cluster sharding & interactive vs. CI DuckDB bounds:** Server-side `PageMeta` pagination caps responses (`<= 200` items, 3-hop graph slices `<= 60` nodes, `< 150 KB`), `DraftShardIR` shards large schemas deterministically, `sql_compiler/entity_ddl.py` generates per-entity DDL on demand, and two `:memory:` DuckDB modes cover fast UI previews (`sample_proof.py`: `128 MB` RAM, `20` tables, `15` rows, `10.0s`) and full Gate `V6` proving (`duckdb_prover.py`: `1 GB` RAM, `<= 200` tables/batch, `30.0s`).
 - **One verified IR, 11 SQLGlot AST targets:** Lowered cleanly in `src/opendv/storage/emitters/` with zero LLM code generation:
 
 | Target Family | Supported Platforms | Generated Artifacts |
@@ -299,7 +299,7 @@ Every change to `open-dv` satisfies fifteen continuous CI invariants covering: *
 
 ## 6. Lock-In Constraints, 6-Pillar Model Quality Scoring & Horizon V8
 
-**Executive Takeaway:** Passing basic Day-1 syntax checks does not prove a warehouse will survive future business change—nor do raw issue counts help a CTO compare a 5-table pilot with a 200-table estate. Open-DV `2.3.0` adds an executive governance triad: **13 Lock-In Constraints** (`CON-*`) ranked by blast radius, a scale-invariant **6-Pillar Model Quality Score** (`A–F`) with dry-run **PatchSimulator** fixes, and an anchored **Horizon V8 Critic** paired with an opt-in **Pre-Seal Executive Brief**.
+**Executive Takeaway:** Passing basic Day-1 syntax checks does not prove a warehouse will survive future business change—nor do raw issue counts help a CTO compare a 5-table pilot with a 200-table estate. Open-DV `2.4.0` builds on the governance triad introduced in `2.3.0`: **13 Lock-In Constraints** (`CON-*`) ranked by blast radius, a scale-invariant **6-Pillar Model Quality Score** (`A–F`) with dry-run **PatchSimulator** fixes, and an anchored **Horizon V8 Critic** paired with an opt-in **Pre-Seal Executive Brief**.
 
 [diagram:horizon-breakage]
 
@@ -478,7 +478,7 @@ ORDER BY applied_dts ASC;
 | :--- | :--- | :--- |
 | Customer PII leaking to LLM APIs | Emails, phone numbers, SSNs, IBANs, and secrets are masked locally before prompts are built; scanned PDFs stay blocked without sign-off; GDPR deletion targets isolated `sat_*_pii` tables. | Fail-closed redaction gate (`FR-INT-02`) with nine local PII recognizers, `<MASKED_PII>` / `<PII:16hex>` tokens, `UNREDACTED_SCAN_BLOCKED`, non-waivable `DV-STR-021` / `DV-AP-009` / Check 5 (`PII_DISMISSAL`). |
 | Malicious archives or outbound data leaks | Local file and remote connector adapters block path escapes, internal network probes, zip bombs, and XML expansion attacks. | Workspace path containment (`OPENDV_WORKSPACE_ROOTS`), HTTP SSRF blocks, zip caps (`<= 500` entries, `<= 100:1`), XXE guards. |
-| Concurrent edits corrupting approved designs | Approved contracts live separately from transient UI run logs behind single-writer project locks. | `.opendv/projects/<id>/project.sqlite` (`5` tables) + `.opendv/.runtime/runtime.sqlite` (`8` tables, `user_version = 5`, WAL mode), fenced via `409 PROJECT_JOB_ACTIVE`. |
+| Concurrent edits corrupting approved designs | Approved contracts live separately from transient UI run logs behind single-writer project locks. | `.opendv/projects/<id>/project.sqlite` (`7` tables) + `.opendv/.runtime/runtime.sqlite` (`9` tables, `user_version = 6`, WAL mode), fenced via `409 PROJECT_JOB_ACTIVE`. |
 | Credential exposure or open network ports | Cloud LLM keys never enter exported project archives, and the Workbench refuses non-localhost network exposure by default. | `KeyringSecretStore` OS keyring isolation (`.opendv.zip` stays secret-free); strict `127.0.0.1:8420` loopback bind (exit `40` on unauthenticated non-loopback). |
 | Over-privileged external AI tool calls | External agents connect via permission-scoped profiles rather than unrestricted database access. | `opendv mcp serve` (`44` tools) enforces profiles (`project`, `state`, `parsing`, `analysis`, `all`) and tiers (`read_only`, `agent_stage`, `steward_full`, `403 CAPABILITY_DENIED`). |
 
@@ -507,7 +507,7 @@ Open-DV does not replace distributed query engines (Snowflake, Databricks, Trino
 
 **Executive Takeaway:** Teams can start in five minutes on a local laptop with the 4-Stage browser Workbench or drop stateless scoring, lock-in checks, and SQL compilation directly into existing CI pipelines and coding agents (`Antigravity`, `Claude Code`, `Gemini`).
 
-- **Stateless CLI & Bundled Agent Skills:** Install `open-dv-py` (`uv tool install open-dv-py` or `pip install open-dv-py`), run `opendv parse`, `opendv ontology`, `opendv model`, `opendv constraints`, `opendv score`, and `opendv storage compile`, or export all `7` bundled skills via `opendv skills export`.
+- **Stateless CLI & Bundled Agent Skills:** Install `open-dv-py` (`uv tool install open-dv-py` or `pip install open-dv-py`), run `opendv parse`, `opendv ontology`, `opendv model`, `opendv constraints`, `opendv score`, and `opendv storage compile`, or export all `8` bundled skills via `opendv skills export`.
 - **Managed Local Workbench** (`127.0.0.1:8420`): Launch the 4-Stage React 19 Workbench featuring single-writer locking, live progress streams, `Budget Meter`, `Run Explorer`, offline `/guide` reference docs, and 11-target exports.
 
 ```bash
@@ -516,7 +516,7 @@ uv tool install open-dv-py && opendv serve
 # Or run directly from source checkout
 uv sync && uv run opendv serve
 
-# Inspect environment readiness, bundled skills & 105 CLI subcommands (16 groups)
+# Inspect environment readiness, bundled skills & 119 CLI subcommands (17 entries)
 uv run opendv --help
 uv run opendv --json doctor
 uv run opendv skills list

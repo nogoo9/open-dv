@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-## [2.4.0] - 2026-12-19
+## [2.4.0] - 2026-12-20
 
 ### Added
 
@@ -23,7 +23,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Phase 1C — Enterprise Conformance Federation & 11-Target Lowering (`7c0ea772`):**
   - Added conflict-free one-file-per-contract Git Enterprise Conformance Packs (`opendv registry {init,status,verify,list,publish,propose,snapshot,diff}`) with per-contract `contract_epoch`, embedded `GlossaryTermSpec` / `LockedHubGrainSpec`, and PII-free synthetic `WitnessVectorSpec` offline `Algorithm A.5` proving (`src/opendv/storage/prover/_witness_prover.py`).
   - Added copy-on-pin `mounted_contracts` (`opendv project mount {add,list,upgrade,diff}`), `DV-CONF-001..004` symbolic gates, `EXTERNAL_READ_ONLY` vs. `HUB_FEEDER` Hub DDL splitting, `TIER_3_LOCAL_SCOPED -> sal_*` crosswalk lowering, backward-compatible `vw_port_*` Logical Port views, and cost-fenced read-only Step-7 `verification/estate_verification_pack.sql` + `dbt` `verification/estate_schema_tests.yml` (`--include-estate-tests`, `--execute-estate-tests` locally on `duckdb_local`).
-  - Expanded cross-surface parity to `118` CLI subcommands across `17` top-level entries, `125` OpenAPI operations, and `53` unique stdio MCP tools (adding `9` conformance tools) while keeping `ErrorCode` closed at `36` codes.
+  - Expanded cross-surface parity to `119` CLI subcommands across `17` top-level entries, `125` OpenAPI operations, and `53` unique stdio MCP tools (adding `9` conformance tools) while keeping `ErrorCode` closed at `36` codes.
+  - Added local `opendv project runs --project <id> [--step step4|step6]` run-history listing (`119`th CLI subcommand), optional `--title` on `opendv vault decisions revise` (`ModelingDecisionPatchReq.title`), and `show` documentation in `opendv ontology glossary --action`.
   - Added bundled public skill `opendv-conformance` (`8` wheel-bundled skills total) and updated `opendv-copilot`, `opendv-modeling`, and `open-dv-workflow` skills for `v2.4.0` scaling and federation commands.
 
 ### Changed (Pre-GA Breaking Local Workspace Upgrade)
@@ -33,7 +34,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - **MCP `artifact_put` for `core.modeling_decision` (`25e9a8f8`):** Mapped `ArtifactKind.MODELING_DECISION` to `ProjectModelingDecision` in `src/opendv/cli/_mcp_surface_project.py` to prevent unhandled `KeyError` crashes under `--capability steward_full`.
-- **Workbench Architecture Diagram & Active Docs (`25e9a8f8`):** Updated `web/src/components/GuideDiagrams.tsx` (`100 -> 118 cmds`) and synchronized active design/component docs against live `2.4.0` behavior.
+- **Workbench Architecture Diagram & Active Docs (`25e9a8f8`):** Updated `web/src/components/GuideDiagrams.tsx` (`100 -> 118 cmds`, now `119 cmds`) and synchronized active design/component docs against live `2.4.0` behavior.
+- **Billing Error Classification & Harness Auto-Pairing (`src/opendv/agents/`, `_harness_factory.py`):** Classified HTTP `402` / billing exhaustion cleanly (`is_billing_error`, `CLAUDE_CLI_BILLING_HINT`, transient probe status), prevented `auto` pairing from selecting non-`os_env` depleted keyring keys, buffered `TEXT_DELTA` output, and gated `raw_stdout` fallback when deltas exist.
+- **Secondary Critic Circuit Breaker, Revert & Horizon Guards (`src/opendv/modeling/`, `_output_holds.py`):** Added `disabled_secondary_providers` circuit breaker with `STAGE_UPDATE` `FALLBACK` telemetry, preserved waivers and checked `matching_v8_verdict` before sealing reverts, short-circuited exact-SHA terminal `acc_reg` reviews, and added scoped `--action accept|revert` hold hints.
+- **Profiler, Enum/PII Verification, Prover & `--json` CLI Fixes:** Tightened enum regexes and removed fabricated `DEFAULT` enum values, gated frequency fallbacks on `looks_like_enum` and Graph A `is_pii`, guarded `val is not None` in `_l1_alg_a2.py`, restricted ESAT micro-batch skips to strict `<` subsets, listed all deduped waiver IDs in scorecard reasons, stripped trailing `` .` `` in `_pii_spans.py`, reconciled orphaned `RUNNING` Step-6 checkpoints, and redirected third-party INFO logs off `stdout` under `--json`.
+- **Web Workbench Polish (`web/src/`):** Clarified `domainMode` labels, paused/resuming narrator copy, singular `"1 field"` label, `SKILL.md` row overflow, `"Harness Budget Defaults"` heading, and `TargetDdlPanel` / `projectStore` / `runActions` wave-state handling.
 
 ## [2.3.0] - 2026-12-16
 

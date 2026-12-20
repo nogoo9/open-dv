@@ -149,7 +149,7 @@ uv run opendv --json ontology glossary \
   --out glossary.yaml
 ```
 
-> **Quarantine Rule:** Never pass a `GlossaryDraftBundle` JSON or unapproved draft directly to `opendv ontology ground --glossary`; `ground` expects canonical `GlossaryDocument` YAML and fails closed on contract/draft misuse (`ONT_EVO_CONTRACT_VIOLATION` / `SYNTAX_INVALID_ARGUMENT`).
+> **Quarantine Rule:** Never pass a `GlossaryDraftBundle` JSON or unapproved draft directly to `opendv ontology ground --glossary <file>`; `ground` expects canonical `GlossaryDocument` YAML and fails closed on contract/draft misuse (`ONT_EVO_CONTRACT_VIOLATION` / `SYNTAX_INVALID_ARGUMENT`).
 
 ---
 
@@ -250,7 +250,7 @@ uv run opendv --json ontology project \
   --out graph_a.yaml
 ```
 
-For structured-anchored document enrichments from Step 4.1 (`enrichment_packets`, optionally steered with repeatable `--query-terms` or inspected via `opendv ontology docs --action sections|search|read` using `--doc` or `--ir`), author an `EnrichmentDeltaBatch` JSON (`enrichment_deltas.json`) pairing additive `OntologyDelta` operations (`SetDescription`, `UpdateAttributeMetadata`, `UpdateRelationshipMetadata`, `AddConcept`, `AddRelationship`, `AddEnumeration`, `AddSourceCitation`, etc.) with `(doc_id, page_number, block_id, verbatim_quote)` `citation_proposals` from the retrieved blocks:
+For structured-anchored document enrichments from Step 4.1 (`enrichment_packets`, optionally steered with repeatable `--query-terms` or inspected via `opendv ontology docs sections|search|read` using `--doc` or `--ir`), author an `EnrichmentDeltaBatch` JSON (`enrichment_deltas.json`) pairing additive `OntologyDelta` operations (`SetDescription`, `UpdateAttributeMetadata`, `UpdateRelationshipMetadata`, `AddConcept`, `AddRelationship`, `AddEnumeration`, `AddSourceCitation`, etc.) with `(doc_id, page_number, block_id, verbatim_quote)` `citation_proposals` from the retrieved blocks:
 
 ```json
 {
@@ -296,7 +296,7 @@ For multi-wave additive evolution, pass `--existing-ontology prior_graph_a.yaml`
 
 ## Step 6: Hand Off to DV 2.0 Verification (`model verify`)
 
-Map the projected `graph_a.yaml` + `profile_bundle.json` into `req.json` and `draft.json` following [`.agents/skills/opendv-modeling/SKILL.md`](../opendv-modeling/SKILL.md) (keeping composite Hub `business_keys` in `pk_ord` order, multi-column `LinkParticipantSpec.source_col_names`, and space-safe Vault slugs such as `hub_order_details` for `[Order Details]`), then verify deterministically until `CERTIFIED_FAST`:
+Map the projected `graph_a.yaml` + `profile_bundle.json` into `req.json` and `draft.json` following `opendv-modeling` (keeping composite Hub `business_keys` in `pk_ord` order, multi-column `LinkParticipantSpec.source_col_names`, and space-safe Vault slugs such as `hub_order_details` for `[Order Details]`), then verify deterministically until `CERTIFIED_FAST`:
 
 ```bash
 uv run opendv --json model verify \
@@ -337,6 +337,14 @@ uv run opendv --json ontology glossary --project my_domain --action confirm --ex
 
 ## Interactive Co-Pilot & Shell Hygiene
 
-- **Guided Mode-2 Sessions:** When interactively creating a project (`--domain-mode fibo|glossary|arbitrary`), attaching sources, and resolving Clarification Holds with a user in `agy` or Claude Code, follow [`opendv-copilot`](../opendv-copilot/SKILL.md).
+- **Guided Mode-2 Sessions:** When interactively creating a project (`--domain-mode fibo|glossary|arbitrary`), attaching sources, and resolving Clarification Holds with a user in `agy` or Claude Code, follow `opendv-copilot`.
 - **Cross-Platform Shell & Python (macOS / Linux / Windows):** Pass JSON payloads as files (e.g., `--answers-json answers.json`) and use `uv run python` (heredoc in `bash`/`zsh` or `@' ... '@ | uv run python -` in PowerShell) instead of bare system `python` when inspecting `profile_bundle.json` or `graph_a.yaml`.
 - **Readable Peeks:** Present `profile_bundle.json` tables, PII columns, containment overlaps, and `P1–P4` steward questions as concise Markdown tables instead of raw JSON dumps.
+
+---
+
+## How to Present Results to the User
+
+- **Verdict first, plain English default:** Lead with `Ready`, `Needs Your Decision`, or `Blocked — Fix Required` and a coverage count (e.g., `Mapped: 42/48 cols`); keep plain-English labels with technical terms in parentheses unless the user speaks DV2/ontology shorthand.
+- **Cap tables & highlight pauses:** Show 5–8 concepts or questions at a time (`+N more`) and clearly distinguish glossary approvals from regular clarification holds.
+- **Close with Next Steps:** End with 1–3 numbered options (marking one **(Recommended)**). Mention `opendv-copilot` for guided end-to-end project walkthroughs.

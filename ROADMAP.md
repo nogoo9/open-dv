@@ -1,6 +1,14 @@
 # Open-DV Roadmap (`2026-12` – `2027-12`)
 
-This roadmap records what `open-dv` has delivered in `v2.2.0` (`#279`) and what it plans to build over the next 12 months—while explicitly stating what the project intends **not** to become. Research backing Phases 1–3 lives in [`docs/research/agentic-ontology-dv2-research.md`](docs/research/agentic-ontology-dv2-research.md).
+This roadmap records what `open-dv` has delivered through `v2.4.0` (`#279`, `#283`, `#284`, and Enterprise 100k-Table Scaling Phases `1A–1C`) and what it plans to build over the next 12 months—while explicitly stating what the project intends **not** to become. Research backing Phases 1–3 lives in [`docs/research/agentic-ontology-dv2-research.md`](docs/research/agentic-ontology-dv2-research.md).
+
+## Delivered in `v2.4.0` (`2026-12`)
+
+- **Enterprise 100k-Table Scaling & Conformance Federation (`Phases 1A–1C`):** Replaced monolithic `project.sqlite` JSON blobs with content-addressed Merkle JCS `entity_blobs` (`7` project / `9` runtime tables, `O(Δ)` wave diffs) and `1 GiB` streaming `.jsonl` `.opendv.zip` archives; shipped `5,000`-table single-domain scaling (metadata-first profiling, `O(V + E)` super-node/IDF clustering, conditional `Stage 3A -> 3B` Steiner Z3 synthesis, runner semaphores + `ShardSynthesisCachePort`, Wave-`N+1` dirty-cone overlays, God-Hub-split `<= 200`-table `1 GiB` `:memory:` DuckDB micro-batches, and `<= 150`-node Hub-Star LOD canvas); and shipped Git Enterprise Conformance Packs (`opendv registry`, copy-on-pin `mounted_contracts`, `DV-CONF-001..004`, `vw_port_*` views, cost-fenced Step-7 Estate SQL packs, and `opendv-conformance` skill).
+
+## Delivered in `v2.3.0` (`2026-12`)
+
+- **Vault Lock-In Constraints & 6-Pillar Quality Scoring (`#283`, `#284`):** Added 13 `CON-*` rules (`EVO-01..08`), scale-invariant 6-Pillar Model Quality Scoring with Bucket-A `PatchSimulator`, anchored Horizon `V8` ratification, opt-in Pre-Seal Executive Brief, and `opendv-constraints`/`opendv-scoring` bundled skills.
 
 ## Delivered in `v2.2.0` (`2026-12`)
 
@@ -19,7 +27,7 @@ This roadmap records what `open-dv` has delivered in `v2.2.0` (`#279`) and what 
 ### Q3–Q4 2027 — Ecosystem & Scale Extensions
 - **Additional Vertical Reference Packs:** Add community-contributed `DomainPack` and compiled `OWL/RDFS`/`LinkML` packs (e.g., Retail/CPG, Energy/Utilities, and Public Sector).
 - **Workbench Visual CQ & Business Rule Studio:** Surface interactive `CompetencyQuestionSpec` authoring, `BusinessRuleSatSpec` preview, and conformance calibration diagnostics in the Stage 2–3 Web Workbench.
-- **Large-Catalog & Incremental Prover Scale:** Optimize sharded synthesis, DuckDB digest proving, and query-log mining for multi-hundred-table enterprise catalogs.
+- **Large-Catalog & Query-Log Scale Beyond `5,000` Tables/Domain:** Single-domain `5,000`-table profiling, clustering, sharded synthesis, and micro-batched DuckDB proofs shipped in `v2.4.0`; future work extends query-log mining and federated multi-repo governance automation across `100,000+`-table estates.
 
 ---
 

@@ -22,12 +22,12 @@ Use this skill to coordinate shared Data Vault 2.0 Hubs, Same-As crosswalks (`sa
 | Capability | Unified CLI (`opendv`) | Stdio MCP (`--profile project\|all`) | Capability Tier |
 | :--- | :--- | :--- | :--- |
 | **Registry Init / Status / Verify** | `registry {init, status, verify} --registry-path <dir>` | `registry_init`, `registry_status`, `registry_verify` | `init`: `agent_stage+` · others: `read_only+` |
-| **Registry List / Publish / Propose / Diff** | `registry {list, publish, propose, diff} --registry-path <dir>` | `registry_propose` | `agent_stage+` |
+| **Registry List / Publish / Propose / Diff** | `registry {list, publish, propose} --registry-path <dir>`, `registry diff --old <a.json> --new <b.json>` | `registry_propose` | `agent_stage+` |
 | **Registry Snapshot** | `registry snapshot --registry-path <dir> --project <id>` | — | CLI / REST |
 | **Mount Lifecycle** | `project mount {add, list, upgrade, diff} --project <id>` | `project_mount_add`, `project_mount_list`, `project_mount_upgrade`, `project_mount_diff` | `list`/`diff`: `read_only+` · `add`/`upgrade`: `agent_stage+` |
 | **Delta Scope Preview** | `vault build --project <id> --explain-scope` | `vault_explain_scope` | `read_only+` |
 | **Full Rebuild Override** | `vault build --project <id> --full-rebuild` | `vault_build` (`full_rebuild=True`) | `agent_stage+` |
-| **Estate SQL Packs** | `storage {compile, migrate, estate-tests} --include-estate-tests` | `storage_compile`, `storage_migrate` | `agent_stage+` |
+| **Estate SQL Packs** | `storage {compile, migrate} --include-estate-tests`, `storage estate-tests [--execute-estate-tests]` | `storage_compile`, `storage_migrate` | `agent_stage+` |
 
 ### Conformance Symbolic Gates (`DV-CONF-001..004`)
 
@@ -52,7 +52,7 @@ uv run opendv --json registry verify --registry-path ./conformance_repo
 
 # 2. Propose a Hub or Crosswalk contract from a sealed project (writes local JSON; no auto-push)
 uv run opendv --json registry propose --registry-path ./conformance_repo --project equities --hub hub_instrument
-uv run opendv --json registry diff --registry-path ./conformance_repo
+uv run opendv --json registry diff --old ./conformance_repo/hubs/hub_instrument_v1.json --new ./conformance_repo/hubs/hub_instrument.json
 ```
 
 - **PII-Free Witness Vectors:** Every shared Hub contract carries `3–5` synthetic `WitnessVectorSpec` tuples proving bit-exact cross-domain `Algorithm A.5` hash-join compatibility offline in `:memory:` DuckDB (`_witness_prover.py`) with zero production rows in Git.
@@ -111,6 +111,14 @@ uv run opendv --json storage estate-tests --project asset_risk_bv --target duckd
 - **`LOOPBACK_ORIGIN_FORBIDDEN`:** Conformance and estate-execution routes accept loopback origins only (`127.0.0.1`).
 - **`legacy_sqlite_schema_reset_required` (`500`):** Pre-`2.4.0` dev `project.sqlite` files missing Merkle `entity_blobs` fail closed on open; reset or re-import into a fresh workspace.
 - **No Raw PII in Contracts:** `WitnessVectorSpec` rejects any value triggering `detect_pii_in_value()` or `REDACTED_LEAK_RE` (`DV-CONF-001` / `conformance_contract_violation`).
+
+---
+
+## How to Present Results to the User
+
+- **Verdict first, plain English default:** Open with `Ready`, `Needs Your Decision`, or `Blocked — Fix Required` plus shared-entity drift status (`strict` vs. `advisory`); explain contract violations in plain English with `DV-CONF-*` IDs in parentheses unless the user speaks DV2 shorthand.
+- **Cap tables:** Show 5–8 shared entities, mounted contracts, or delta-scope items at a time (`+N more` to expand).
+- **Close with Next Steps:** End with 1–3 numbered options (marking one **(Recommended)**), e.g., upgrade a contract pin, preview `--explain-scope`, or switch to `opendv-copilot` for guided end-to-end runs.
 
 ---
 

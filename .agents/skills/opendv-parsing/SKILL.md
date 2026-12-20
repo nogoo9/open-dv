@@ -154,6 +154,14 @@ MCP defaults & spillover behavior:
 
 ## Interactive Co-Pilot & Shell Hygiene
 
-- **Managed Project Sessions:** For guided interactive project creation, source attachment (`source attach` / `source note` / `source approve-scan`), Stage 2–3 Holds, and DuckDB materialization, switch to [`opendv-copilot`](../opendv-copilot/SKILL.md).
+- **Managed Project Sessions:** For guided interactive project creation, source attachment (`source attach` / `source note` / `source approve-scan`), Stage 2–3 Holds, and DuckDB materialization, switch to `opendv-copilot`.
 - **Cross-Platform Shell & Python (macOS / Linux / Windows):** Use `uv run python - <<'PY'` in `bash`/`zsh` or `@' ... '@ | uv run python -` in Windows PowerShell when querying `chunks.jsonl` with `duckdb`, avoiding bare `python` or fragile inline quote escaping.
 - **Readable Peeks:** Summarize extracted chunk tables (`page_number`, `block_id`, `redacted`, `snippet`) in a concise Markdown table rather than printing full IR JSON blobs.
+
+---
+
+## How to Present Results to the User
+
+- **Verdict first, plain English default:** Start with `Ready`, `Needs Your Decision`, or `Blocked — Fix Required` plus page count, redaction status, and any scanned pages awaiting approval; avoid dumping raw IR JSON.
+- **Cap tables & flag sensitive pages:** Show 5–8 chunks/pages at a time (`+N more`) and call out `needs_ocr` or redacted PII blocks explicitly.
+- **Close with Next Steps:** End with 1–3 numbered options (marking one **(Recommended)**). Point users to `opendv-copilot` for a guided end-to-end project workflow.

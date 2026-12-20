@@ -7,7 +7,7 @@ Open-DV is a neuro-symbolic Data Vault 2.0 modeling, evolution, and verification
 | Metric | Value | Source of Truth |
 | :--- | :--- | :--- |
 | `Version` | `2.4.0` | `opendv.__version__` (`src/opendv/__init__.py`) |
-| `CLI Subcommands` | `118` | `schemas/v2/cli-spec.json` (`subcommands`) |
+| `CLI Subcommands` | `119` | `schemas/v2/cli-spec.json` (`subcommands`) |
 | `CLI Top-Level Entries` | `17` | `15` Typer groups + `2` root commands (`serve`, `doctor`) |
 | `Storage Targets` | `11` | `8` SQL dialects + `dbt`, `iceberg`, `parquet` (`src/opendv/storage/`) |
 | `ArtifactKinds` | `25` | `ArtifactKind` enum (`src/opendv/models/project_spi.py`) |
@@ -23,7 +23,7 @@ Imports flow strictly downward across the 5 layers of `src/opendv/` (`models` ->
 
 ```mermaid
 flowchart TB
-    L5["Layer 5: Delivery Surfaces<br/>api/ (FastAPI + SSE :8420) · cli/ (Typer 118 cmds / 17 entries + 53-tool stdio MCP)"]
+    L5["Layer 5: Delivery Surfaces<br/>api/ (FastAPI + SSE :8420) · cli/ (Typer 119 cmds / 17 entries + 53-tool stdio MCP)"]
     L4["Layer 4: Application Orchestration<br/>service/ (OpenDVService, Stage 1-4 Workflows, Bundles, Readiness)"]
     L3["Layer 3: Agentic Synthesis<br/>modeling/ (CEGAR, Sharding, Critics) · agents/ (4 Harnesses)"]
     L2["Layer 2: Pure Domain & State Engines<br/>project/ (ProjectStore, RuntimeStore) · parsing/ · grounding/ · sources/ · constraints/ · scoring/ · verifier/ · storage/"]
@@ -61,7 +61,7 @@ The React 19 Workbench maps four user-facing lifecycle stages onto the internal 
 | Surface | Entry Command | Scope & Notes |
 | :--- | :--- | :--- |
 | **Web Workbench** | `uv run opendv serve` | Loopback FastAPI + W3C SSE (`127.0.0.1:8420`) serving the React 19 SPA (`web/`): Projects Landing, Project Hub, 4 Stages, Run Explorer, Guide (`/guide?tab=intro|whitepaper|glossary`, [`docs/guide/ontology-lifecycle-glossary.md`](./guide/ontology-lifecycle-glossary.md)), and Settings. |
-| **Unified CLI** | `uv run opendv` | `118` leaf subcommands across `17` top-level entries (`15` Typer groups + `serve`, `doctor`) supporting in-process execution, `--api-url`, and `--json` `ProblemDetails`. |
+| **Unified CLI** | `uv run opendv` | `119` leaf subcommands across `17` top-level entries (`15` Typer groups + `serve`, `doctor`) supporting in-process execution, `--api-url`, and `--json` `ProblemDetails`. |
 | **Stdio MCP Server** | `uv run opendv mcp serve` | Unified `stdio` Model Context Protocol server (`53` unique tools across `--profile project|state|parsing|analysis|all` x `--capability read_only|agent_stage|steward_full`) with `opendv://` resources. |
 | **Bundled Public Skills** | `uv run opendv skills list` | `8` wheel-bundled skills (`opendv-copilot`, `data-vault-2-modeling`, `opendv-modeling`, `opendv-grounding`, `opendv-parsing`, `opendv-constraints`, `opendv-scoring`, `opendv-conformance`) exported via `opendv skills export` for external agents. |
 

@@ -201,9 +201,17 @@ Load only the reference file needed for your active reasoning step:
 
 ## 6. Pairing with `opendv-modeling` (When `open-dv` Is Installed)
 
-When working inside an `open-dv` repository, pair this vendor-neutral reasoning skill with [`../opendv-modeling/SKILL.md`](../opendv-modeling/SKILL.md) (and [`../opendv-grounding/SKILL.md`](../opendv-grounding/SKILL.md) for ontology grounding):
+When working inside an `open-dv` repository, pair this vendor-neutral reasoning skill with `opendv-modeling` (and `opendv-grounding` for ontology grounding):
 
 1. **Reason First (`data-vault-2-modeling`):** Decompose concepts, pick 3-Tier `bkcc`, classify CDC vs. `mas_*` and `t_lnk_*` vs. `lnk_*` + `esat_*`, isolate PII, and prepare steward clarifications.
 2. **Fetch Live Contracts & Profile (`opendv --json model spec` / `profile`):** Place the global `--json` flag *before* `model`, retrieve live JSON Schemas (`--part all`), pull focused rules or skill docs on demand (`--part skill`, `--topic DV-DYN-004`, or MCP `opendv://skills/data-vault-2-modeling`), and pass `--max-questions 0` to `model profile` when auditing so `P4-SURR` questions are never hidden behind pagination (`hint_survey.py`, Issue `#265` Gap 1). Use `opendv skills export` to install bundled skills into any workspace from the Python wheel.
 3. **Bind Preferences & Author IR:** Map steward choices directly into `ModelingPreferences` (`multi_source_hub_strategy`, `surrogate_key_strategy`, `low_cardinality_strategy`, `esat_on_mutable_links`, `link_cardinality_strategy`) and construct `DraftVaultIR` JSON.
 4. **Certify Without Hand-Written SQL (`opendv --json model verify` / `run`):** Let `L1` codemods (`Alg A.1–A.9b`), static gates `V1–V5`, `:memory:` DuckDB proving `V6`, and `V6b` certify the vault (`CERTIFIED_FAST` / `CERTIFIED`)—with `RemediationHint.skill_ref` linking back to exact rule guidance—before Step-7 deterministic emitters compile dialect SQL (`11` warehouse targets).
+
+---
+
+## How to Present Results to the User
+
+- **Verdict first, plain English default:** Open with a 1-line design verdict (`Ready` / `Needs Your Decision` / `Blocked — Fix Required`) and describe structures in plain English with DV2 names in parentheses (e.g., **Core Entity (`hub_customer`)**); switch to DV2 shorthand once the user uses it.
+- **Cap tables & rank risks:** Show 5–8 rows per table (`+N more` to expand) and sort findings by *Hard to Undo Later* before *Safe to Defer*, explaining business impact in one line.
+- **Close with Next Steps:** End with 1–3 numbered options (marking one **(Recommended)**). For a guided end-to-end Open-DV walkthrough, hand off to `opendv-copilot`.

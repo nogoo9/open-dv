@@ -56,7 +56,7 @@ uv run opendv --json constraints analyze --ir path/to/vault_ir.json --severity H
 
 ## Step 3: Core 13-Rule Catalog & Evolutions (`EVO-01..08`)
 
-The constraint engine (`src/opendv/constraints/`) evaluates 13 strict rules in $O(N)$ time over `VaultSignalIndex`:
+The constraint engine (`src/opendv/constraints/`) evaluates 13 strict rules in `O(N log N)` time over `VaultSignalIndex`:
 
 | Rule ID | Domain | Defect Family | Blast Radius | Severity |
 | :--- | :--- | :--- | :--- | :--- |
@@ -84,6 +84,14 @@ Managed via `evo_guarantees.py`, ensuring additive Wave-2+ schema evolution with
 - **Stateless MCP (`--profile analysis --allow-root <dir>`):** Exposes `constraints_analyze` (strictly standalone IR analysis; rejects `--project`).
 - **Managed MCP (`--profile project --project <id>` / `--profile all --project <id>`):** Exposes `vault_constraints` (managed project inspection).
 - MCP defaults: `limit=25`, `max 100`, `include_commitments=False`, `65,536`-byte payload cap.
+
+---
+
+## How to Present Results to the User
+
+- **Verdict first, plain English default:** Open with `Ready`, `Needs Your Decision`, or `Blocked — Fix Required` and count of *Hard to Undo* vs. *Safe to Defer* findings; translate rule IDs into plain-English impact (keeping codes in parentheses unless the user speaks DV2 shorthand).
+- **Cap tables & rank by blast radius:** Show top 5–8 findings (`+N more`), ordering `IRREVERSIBLE_REKEY` / `NEW_STRUCTURE_REQUIRED` ahead of `ADDITIVE_MITIGABLE`.
+- **Close with Next Steps:** End with 1–3 numbered options (marking one **(Recommended)**). Hand off guided end-to-end project flows to `opendv-copilot`.
 
 ---
 
