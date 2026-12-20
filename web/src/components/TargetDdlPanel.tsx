@@ -27,28 +27,36 @@ export function TargetDdlPanel({
 	compiledWaveKey,
 	fallbackFiles = [],
 }: TargetDdlPanelProps) {
-	const [files, setFiles] = useState<ArtifactFileSpec[]>([]);
+	const [loadedFiles, setLoadedFiles] = useState<{
+		targetId: string;
+		items: ArtifactFileSpec[];
+	}>({ targetId: "", items: [] });
 	const [fileQuery, setFileQuery] = useState<string>("");
 	const [selectedPath, setSelectedPath] = useState<string>("");
 	const [content, setContent] = useState<string>("");
 	const [copied, setCopied] = useState(false);
 	const [downloading, setDownloading] = useState(false);
 	const [errText, setErrText] = useState<string | null>(null);
+	const files = loadedFiles.targetId === targetId ? loadedFiles.items : [];
 
 	useEffect(() => {
 		if (!projectId || compiledWaveKey == null) {
-			setFiles([]);
+			setLoadedFiles({ targetId: "", items: [] });
 			setSelectedPath("");
 			setContent("");
+			setErrText(null);
 			return;
 		}
 		const ac = new AbortController();
+		setLoadedFiles({ targetId: "", items: [] });
+		setSelectedPath("");
+		setContent("");
 		setErrText(null);
 		void api
 			.listStorageTargetFiles(projectId, targetId, ac.signal)
 			.then((list) => {
 				if (ac.signal.aborted) return;
-				setFiles(list);
+				setLoadedFiles({ targetId, items: list });
 				const preferred =
 					list.find((f) => f.relpath.toLowerCase().endsWith(".sql")) ?? list[0];
 				setSelectedPath((prev) =>
@@ -59,7 +67,7 @@ export function TargetDdlPanel({
 			})
 			.catch((err) => {
 				if (!ac.signal.aborted) {
-					setFiles([]);
+					setLoadedFiles({ targetId: "", items: [] });
 					setErrText(parseProblemDetails(err).detail);
 				}
 			});
@@ -67,7 +75,15 @@ export function TargetDdlPanel({
 	}, [projectId, targetId, compiledWaveKey]);
 
 	useEffect(() => {
-		if (!projectId || !selectedPath || compiledWaveKey == null) {
+		const pathInTarget =
+			loadedFiles.targetId === targetId &&
+			loadedFiles.items.some((f) => f.relpath === selectedPath);
+		if (
+			!projectId ||
+			!selectedPath ||
+			!pathInTarget ||
+			compiledWaveKey == null
+		) {
 			setContent("");
 			return;
 		}
@@ -75,13 +91,16 @@ export function TargetDdlPanel({
 		void api
 			.getStorageTargetFile(projectId, targetId, selectedPath, ac.signal)
 			.then((txt) => {
-				if (!ac.signal.aborted) setContent(txt);
+				if (!ac.signal.aborted) {
+					setErrText(null);
+					setContent(txt);
+				}
 			})
 			.catch((err) => {
 				if (!ac.signal.aborted) setErrText(parseProblemDetails(err).detail);
 			});
 		return () => ac.abort();
-	}, [projectId, targetId, selectedPath, compiledWaveKey]);
+	}, [projectId, targetId, selectedPath, compiledWaveKey, loadedFiles]);
 
 	const handleCopy = async () => {
 		if (!content || typeof navigator === "undefined" || !navigator.clipboard)

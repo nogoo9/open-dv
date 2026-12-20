@@ -1,4 +1,4 @@
-"""Tests for runtime.sqlite v0..v4 -> v5 migration, pre-seal brief LRU cache, and PR 2 models/governance."""
+"""Tests for runtime.sqlite v0..v4 -> v6 migration, pre-seal brief LRU cache, and PR 2 models/governance."""
 
 from __future__ import annotations
 
@@ -116,10 +116,10 @@ def _seed_legacy_runtime_db(db_path: Path, *, version: int) -> None:
 
 
 def test_cold_v0_to_v5_init_and_spi_conformance(tmp_path: Path) -> None:
-    """Cold runtime.sqlite initializes directly at v5 with 8 tables and LRU index."""
+    """Cold runtime.sqlite initializes directly at v6 with 9 tables and LRU/shard indexes."""
     store = SqliteRuntimeStore(tmp_path / "cold")
     assert isinstance(store, RuntimeCoordinationStore)
-    assert RUNTIME_USER_VERSION == 5
+    assert RUNTIME_USER_VERSION == 6
     assert store.get_pre_seal_brief("proj-a", "ck-missing") is None
     assert not store.db_path.exists()
 
@@ -133,24 +133,29 @@ def test_cold_v0_to_v5_init_and_spi_conformance(tmp_path: Path) -> None:
     assert store.get_pre_seal_brief("proj-a", "ck-1") == '{"executive_summary":"ok"}'
 
     with contextlib.closing(sqlite3.connect(store.db_path)) as conn:
-        assert int(conn.execute("PRAGMA user_version").fetchone()[0]) == 5
+        assert int(conn.execute("PRAGMA user_version").fetchone()[0]) == 6
         tables = {
             str(r[0])
             for r in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
             ).fetchall()
         }
-        assert len(tables) == 8
+        assert len(tables) == 9
         assert "pre_seal_brief_cache" in tables
+        assert "shard_synthesis_cache" in tables
         idx = conn.execute(
             "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_pre_seal_brief_proj_lru'"
         ).fetchone()
         assert idx is not None
+        idx_shard = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_shard_cache_proj_run'"
+        ).fetchone()
+        assert idx_shard is not None
 
 
 @pytest.mark.parametrize("start_version", [1, 2, 3])
 def test_runtime_sqlite_upgrades_v1_v2_v3_to_v5(tmp_path: Path, start_version: int) -> None:
-    """Legacy v1..v3 runtime DBs upgrade atomically to v5 with run_state_records rebuild."""
+    """Legacy v1..v3 runtime DBs upgrade atomically to v6 with run_state_records rebuild."""
     store = SqliteRuntimeStore(tmp_path / f"v{start_version}")
     _seed_legacy_runtime_db(store.db_path, version=start_version)
 
@@ -183,7 +188,7 @@ def test_runtime_sqlite_upgrades_v1_v2_v3_to_v5(tmp_path: Path, start_version: i
     assert store.get_run_state("proj-mig", "run-docpool", "document_scan_pool") is not None
 
     with contextlib.closing(sqlite3.connect(store.db_path)) as conn_v5:
-        assert int(conn_v5.execute("PRAGMA user_version").fetchone()[0]) == 5
+        assert int(conn_v5.execute("PRAGMA user_version").fetchone()[0]) == 6
         idx = conn_v5.execute(
             "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_pre_seal_brief_proj_lru'"
         ).fetchone()
@@ -191,7 +196,7 @@ def test_runtime_sqlite_upgrades_v1_v2_v3_to_v5(tmp_path: Path, start_version: i
 
 
 def test_runtime_sqlite_upgrades_v4_to_v5_preserving_existing_rows(tmp_path: Path) -> None:
-    """v4 -> v5 migration preserves run_state_records and sample_proof_cache without rebuild."""
+    """v4 -> v6 migration preserves run_state_records and sample_proof_cache without rebuild."""
     store = SqliteRuntimeStore(tmp_path / "v4")
     _seed_legacy_runtime_db(store.db_path, version=4)
 
@@ -223,7 +228,10 @@ def test_runtime_sqlite_upgrades_v4_to_v5_preserving_existing_rows(tmp_path: Pat
     assert preserved_pool is not None and "pool-k1" in preserved_pool.payload_json
 
     with contextlib.closing(sqlite3.connect(store.db_path)) as conn_v5:
-        assert int(conn_v5.execute("PRAGMA user_version").fetchone()[0]) == 5
+        assert int(conn_v5.execute("PRAGMA user_version").fetchone()[0]) == 6
+        assert conn_v5.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='shard_synthesis_cache'"
+        ).fetchone() is not None
 
 
 def test_pre_seal_brief_lru_eviction_and_purge_isolation(tmp_path: Path) -> None:

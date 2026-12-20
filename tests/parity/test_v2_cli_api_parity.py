@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 import sys
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -18,6 +19,30 @@ from typer.testing import CliRunner
 
 from opendv.cli.main import app as cli_app
 from opendv.cli.mcp_stdio import MCP_TOOL_NAMES
+from opendv.models.conformance import EnterpriseHubContractSpec, PublishedDomainContract
+from opendv.models.evolution_lock import LockedHubGrainSpec
+from opendv.models.grounding_ext import GlossaryTermSpec
+from opendv.models.json_hasher import dumps_jcs_bytes, sha256_jcs
+from opendv.models.project import RevisionMetadata
+from opendv.models.project_spi import (
+    ArtifactKind,
+    ArtifactWriteOp,
+    ProjectChangeSet,
+    WaveMutation,
+)
+from opendv.models.vault_ir import BusinessKeyPart, DraftField
+from opendv.models.vault_ir_certified import (
+    BronzeTableSpec,
+    CertifiedHubSpec,
+    CertifiedSatelliteSpec,
+    CertifiedVaultIR,
+    HashRecipeSpec,
+    IRField,
+    LoadSemanticsSpec,
+    PhysicalLayoutHints,
+    SourceBindingSpec,
+    StagingViewSpec,
+)
 from opendv.models.wire_dtos_discovery import (
     OntologyCommitReq,
     ProjectInitReq,
@@ -27,6 +52,7 @@ from opendv.models.wire_dtos_discovery import (
 from opendv.models.wire_dtos_vault import StorageTargetReq, VaultBuildReq
 from opendv.service.app_service import OpenDVService
 from opendv.service.guided_translator import contains_forbidden_jargon
+from opendv.service.workflows._conformance_registry_io import compute_contract_sha256
 from tests.api._api_test_helpers import (
     PUBLIC_AM,
     build_wave1_am_draft,
@@ -135,7 +161,14 @@ async def test_uat_v26_e2e_02_golden_bundle_roundtrip_and_tamper(
             "waves.json",
             "artifacts/source_profiles.json",
             "artifacts/document_maps.json",
+            "artifacts/vault_ir.json",
+            "artifacts/ontology.json",
+            "artifacts/evolution_locks.json",
         }.issubset(set(names))
+        blob_members = [n for n in names if n.startswith("artifacts/blobs/") and n.endswith(".jsonl")]
+        assert blob_members and len(blob_members) <= 64
+        vault_envs = json.loads(zf.read("artifacts/vault_ir.json").decode("utf-8"))
+        assert vault_envs and vault_envs[0]["payload"]["envelope_version"] == "merkle_v1"
         blob = b"\n".join(zf.read(n) for n in names).decode("utf-8", errors="ignore")
         assert "C:\\" not in blob
         assert "tmp-build-only" not in blob
@@ -366,7 +399,7 @@ async def test_uat_v26_e2e_02_golden_bundle_roundtrip_and_tamper(
 async def test_uat_v26_e2e_01_w001_to_w002_3way_parity(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """UAT-V26-E2E-01: W001->W002 across REST (:8420), CLI (in-process & --api-url), and 17-tool stdio MCP."""
+    """UAT-V26-E2E-01: W001->W002 across REST (:8420), CLI (in-process & --api-url), and 30-tool stdio MCP."""
     env = setup_isolated_env(tmp_path, monkeypatch)
     host_before = snapshot_dir_mtimes(env.host_local_opendv)
     pub_dir = copy_public_am_wave1(env.ws)
@@ -479,7 +512,7 @@ async def test_uat_v26_e2e_01_w001_to_w002_3way_parity(
             assert cite2.status_code == 200
             assert cite2.json()["matched"] is True and cite2.json()["char_start"] > 0
 
-            # Start 17-tool stdio MCP server and verify Wave 1 + Step 4 hold->answer
+            # Start 30-tool stdio MCP server and verify Wave 1 + Step 4 hold->answer
             mcp_params = StdioServerParameters(
                 command=sys.executable,
                 args=[
@@ -502,7 +535,7 @@ async def test_uat_v26_e2e_01_w001_to_w002_3way_parity(
                 await mcp.initialize()
                 listed = await mcp.list_tools()
                 assert {t.name for t in listed.tools} == set(MCP_TOOL_NAMES)
-                assert len(listed.tools) == 21
+                assert len(listed.tools) == 30
 
                 err, mcp_proj = await _mcp_json(mcp, "project_get")
                 assert not err and mcp_proj["project_id"] == pid
@@ -836,3 +869,202 @@ async def test_uat_v26_e2e_01_w001_to_w002_3way_parity(
                 assert secret_sentinel not in proj_blob
 
     assert snapshot_dir_mtimes(env.host_local_opendv) == host_before
+
+
+def _seed_parity_certified_ir(svc: OpenDVService, ws: Path, pid: str) -> None:
+    db_path = ws / f"{pid}.sqlite"
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.execute("CREATE TABLE eq_inst (isin TEXT PRIMARY KEY, ticker TEXT NOT NULL)")
+        conn.execute("INSERT INTO eq_inst VALUES ('US0378331005', 'AAPL')")
+        conn.commit()
+    finally:
+        conn.close()
+    svc.init_project(ProjectInitReq(project_id=pid, domain_namespace="equities"))
+    src = svc.attach_source(pid, SourceAttachReq(kind="sqlite", uri_or_filename=f"{pid}.sqlite"))
+    tbl_id = svc.list_tables_index(pid)[0].table_id
+    def _f(fid: int, name: str, lt: Any) -> IRField:
+        return IRField(field_id=fid, name=name, logical_type=lt, nullable=False, is_pii=False)
+    hk_r = HashRecipeSpec(
+        target_col="hk_inst", recipe_kind="HUB_HK", bkcc_literal="EQ",
+        source_columns=["isin"], key_columns=["isin"], sort_alphabetically=False,
+    )
+    hd_r = HashRecipeSpec(
+        target_col="hash_diff", recipe_kind="SAT_HASH_DIFF",
+        source_columns=["ticker"], sort_alphabetically=True,
+    )
+    ir = CertifiedVaultIR(
+        project_id=pid,
+        ontology_version="1.0.0",
+        wave_number=1,
+        bronze_tables=[BronzeTableSpec(
+            table_name="eq_inst", source_id=src.source_id, source_table_id=tbl_id,
+            columns=[_f(1, "isin", "UTF8_STRING"), _f(2, "ticker", "UTF8_STRING")],
+        )],
+        staging_views=[StagingViewSpec(
+            view_name="stg_eq_inst", source_id=src.source_id, source_table_id=tbl_id,
+            col_lineage_mappings={"isin": "isin", "ticker": "ticker"},
+            projected_fields=[
+                _f(1, "hk_inst", "FIXED_BINARY_32"), _f(2, "isin", "UTF8_STRING"), _f(3, "ticker", "UTF8_STRING")
+            ],
+            hash_recipes=[hk_r, hd_r],
+        )],
+        hubs=[CertifiedHubSpec(
+            hub_name="hub_instrument", concept_uri="https://spec.edmcouncil.org/fibo/ontology/SEC/Inst",
+            business_keys=[BusinessKeyPart(
+                source_id=src.source_id, table_id=tbl_id, col_name="isin",
+                key_tier="TIER_1_GLOBAL_STANDARD", bkcc_value="EQ",
+            )],
+            key_tier="TIER_1_GLOBAL_STANDARD",
+            source_bindings=[SourceBindingSpec(
+                source_id=src.source_id, table_id=tbl_id, col_mappings={"isin": "isin"},
+                key_tier="TIER_1_GLOBAL_STANDARD", hash_recipe=hk_r,
+                load_semantics=LoadSemanticsSpec(source_table_id=tbl_id),
+            )],
+            columns=[
+                _f(1, "hk_inst", "FIXED_BINARY_32"), _f(2, "isin", "UTF8_STRING"),
+                _f(3, "load_dts", "TIMESTAMP_UTC_US"), _f(4, "rec_src", "UTF8_STRING"),
+            ],
+            hash_recipe=hk_r, physical_hints=PhysicalLayoutHints(cluster_by_cols=["hk_inst"]),
+        )],
+        satellites=[CertifiedSatelliteSpec(
+            sat_name="sat_instrument", parent_name="hub_instrument", source_id=src.source_id,
+            source_table_id=tbl_id, sat_kind="STANDARD",
+            source_bindings=[SourceBindingSpec(
+                source_id=src.source_id, table_id=tbl_id, col_mappings={"isin": "isin", "ticker": "ticker"},
+                hash_recipe=hd_r, load_semantics=LoadSemanticsSpec(source_table_id=tbl_id),
+            )],
+            attributes=[DraftField(name="ticker", logical_type="UTF8_STRING", nullable=False, is_pii=False)],
+            columns=[
+                _f(1, "hk_inst", "FIXED_BINARY_32"), _f(2, "load_dts", "TIMESTAMP_UTC_US"),
+                _f(3, "hash_diff", "FIXED_BINARY_32"), _f(4, "rec_src", "UTF8_STRING"), _f(5, "ticker", "UTF8_STRING"),
+            ],
+            hash_recipe=hd_r, physical_hints=PhysicalLayoutHints(cluster_by_cols=["hk_inst", "load_dts"]),
+        )],
+    )
+    view = svc.project_service.get_project_view(pid)
+    payload = ir.model_dump(mode="json")
+    rev_id = f"rev-{sha256_jcs(payload)[:16]}"
+    with svc.project_service.project_lock(pid):
+        assert view.open_wave_id is not None
+        svc.project_service.commit_changeset(ProjectChangeSet(
+            project_id=pid, required_lease_epoch=view.lease_fence_epoch,
+            artifact_writes=[ArtifactWriteOp(
+                revision_id=rev_id, kind=ArtifactKind.VAULT_IR, key="default", wave_id=view.open_wave_id,
+                content_sha256=sha256_jcs(payload), payload=payload,
+                metadata=RevisionMetadata(actor="human", reason="parity_seed"), deactivate_prior_active=True,
+            )],
+            wave_mutations=[WaveMutation(
+                action="update", wave_id=view.open_wave_id,
+                active_vault_ir_rev_id=rev_id, certification_status="CERTIFIED",
+            )],
+            project_updates={"active_vault_ir_rev_id": rev_id},
+        ))
+
+
+@pytest.mark.asyncio
+async def test_conformance_mount_explain_scope_estate_tests_parity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """3-way CLI / REST / MCP parity for registry, project mount, explain-scope, and estate-tests."""
+    env = setup_isolated_env(tmp_path, monkeypatch)
+    svc = env.make_service(harness=None)
+    _seed_parity_certified_ir(svc, env.ws, "eq-parity")
+    svc.init_project(ProjectInitReq(project_id="ar-parity", domain_namespace="risk"))
+    svc.migrate_target("eq-parity", StorageTargetReq(target_id="duckdb_local"), include_estate_tests=True)
+
+    reg_dir = env.ws / "parity_reg"
+    cli_env = env.subprocess_env()
+
+    def _contract(epoch: int) -> dict[str, Any]:
+        hc = EnterpriseHubContractSpec(
+            hub_name="hub_instrument",
+            concept_uri="https://spec.edmcouncil.org/fibo/ontology/SEC/Inst",
+            glossary_term=GlossaryTermSpec(label="Instrument", definition="Parity instrument."),
+            contract_epoch=epoch,
+            grain_lock=LockedHubGrainSpec(
+                canonical_bk_tuple=("isin",), key_tier="TIER_1_GLOBAL_STANDARD",
+                bk_types={"isin": "UTF8_STRING"},
+            ),
+            hash_recipe=HashRecipeSpec(
+                target_col="hk_inst", recipe_kind="HUB_HK", bkcc_literal="EQ",
+                source_columns=["isin"], key_columns=["isin"], sort_alphabetically=False,
+            ),
+            owner_project_id="eq-parity",
+            target_schema_hint="core_eq",
+        )
+        raw = PublishedDomainContract(
+            project_id="eq-parity", wave_number=epoch, contract_epoch=epoch,
+            hub_contracts=[hc], contract_sha256="0" * 64,
+        )
+        return raw.model_copy(
+            update={"contract_sha256": compute_contract_sha256(raw.model_dump(mode="json"))}
+        ).model_dump(mode="json")
+
+    c1_path = env.ws / "c_v1.json"
+    c1_path.write_bytes(dumps_jcs_bytes(_contract(1)))
+
+    try:
+        with run_loopback_api_server(svc) as base_url:
+            async with httpx.AsyncClient(base_url=base_url, timeout=30.0) as client:
+                r_init = await client.post("/api/v1/conformance/registry/init", json={"registry_path": str(reg_dir)})
+                assert r_init.status_code == 200 and r_init.json()["initialized"] is True
+                r_pub1 = await client.post("/api/v1/conformance/registry/publish", json={"registry_path": str(reg_dir), "contract": _contract(1)["hub_contracts"][0]})
+                assert r_pub1.status_code == 200
+
+                _, c_stat = _cli_json(["--api-url", base_url, "registry", "status", "--registry-path", str(reg_dir)], env=cli_env)
+                r_stat = (await client.get("/api/v1/conformance/registry/status", params={"registry_path": str(reg_dir)})).json()
+                assert c_stat["data"]["hub_count"] == r_stat["hub_count"] == 1
+
+                _, c_ver = _cli_json(["--api-url", base_url, "registry", "verify", "--registry-path", str(reg_dir)], env=cli_env)
+                r_ver = (await client.post("/api/v1/conformance/registry/verify", json={"registry_path": str(reg_dir)})).json()
+                assert c_ver["data"]["valid"] is r_ver["valid"] is True
+
+                # Publish v2 so diff & upgrade have an available upstream epoch.
+                assert (await client.post("/api/v1/conformance/registry/publish", json={"registry_path": str(reg_dir), "contract": _contract(2)["hub_contracts"][0]})).status_code == 200
+
+                # Mount add via CLI --api-url, list/diff via REST, upgrade via MCP!
+                _, c_add = _cli_json([
+                    "--api-url", base_url, "project", "mount", "add",
+                    "--project", "ar-parity", "--role", "EXTERNAL_READ_ONLY", "--contract-file", str(c1_path),
+                ], env=cli_env)
+                assert c_add["data"][0]["contract_epoch"] == 1
+                r_mlist = (await client.get("/api/v1/projects/ar-parity/mounts", params={"registry_path": str(reg_dir)})).json()
+                assert "UPSTREAM_WAVE_AVAILABLE" in r_mlist[0]["advisories"]
+
+                mcp_params = StdioServerParameters(
+                    command=sys.executable,
+                    args=["-m", "opendv.cli", "mcp", "serve", "--transport", "stdio", "--capability", "steward_full", "--project", "ar-parity"],
+                    env=cli_env,
+                )
+                async with stdio_client(mcp_params) as (rs, ws_), ClientSession(rs, ws_) as mcp:
+                    await mcp.initialize()
+                    err, m_stat = await _mcp_json(mcp, "registry_status", {"registry_path": str(reg_dir)})
+                    assert not err and m_stat["hub_count"] == 1
+                    err, m_ver = await _mcp_json(mcp, "registry_verify", {"registry_path": str(reg_dir)})
+                    assert not err and m_ver["valid"] is True
+                    err, m_diff = await _mcp_list(mcp, "project_mount_diff", {"registry_path": str(reg_dir)})
+                    assert not err and m_diff[0]["available_epoch"] == 2
+                    err, m_upg = await _mcp_list(mcp, "project_mount_upgrade", {"entity_name": "hub_instrument", "registry_path": str(reg_dir)})
+                    assert not err and m_upg[0]["contract_epoch"] == 2
+                    err, m_exp = await _mcp_json(mcp, "vault_explain_scope", {"full_rebuild": True, "registry_path": str(reg_dir)})
+                    assert not err and m_exp["full_rebuild"] is True
+
+                    _, c_exp = _cli_json([
+                        "--api-url", base_url, "vault", "build", "--project", "ar-parity", "--explain-scope", "--registry-path", str(reg_dir),
+                    ], env=cli_env)
+                    r_exp = (await client.post("/api/v1/projects/ar-parity/vault/explain-scope", json={"full_rebuild": True, "registry_path": str(reg_dir)})).json()
+                    assert c_exp["data"]["dirty_tables"] == r_exp["dirty_tables"] == m_exp["dirty_tables"]
+
+                # storage estate-tests CLI --api-url + REST parity on compiled duckdb_local project.
+                _, c_est = _cli_json([
+                    "--api-url", base_url, "storage", "estate-tests", "--project", "eq-parity", "--target", "duckdb_local", "--execute-estate-tests",
+                ], env=cli_env)
+                r_est = (await client.post(
+                    "/api/v1/projects/eq-parity/storage/estate-tests",
+                    json={"target_id": "duckdb_local", "execute_estate_tests": True},
+                )).json()
+                assert c_est["data"]["executed"] is r_est["executed"] is True
+                assert c_est["data"]["estate_sql_pack_sha256"] == r_est["estate_sql_pack_sha256"]
+    finally:
+        svc.close()

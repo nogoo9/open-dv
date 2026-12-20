@@ -21,6 +21,10 @@ from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogi
 from opendv.models.vault_ir_certified import CertifiedVaultIR, IRField, SeedRecordsSpec
 from opendv.storage.dialects import assign_physical_aliases, get_dialect_profile, lower_logical_type
 from opendv.storage.sql_compiler._business_sat_compiler import resolve_bv_sat_columns
+from opendv.storage.sql_compiler._federation_compiler import (
+    build_port_descriptor_files,
+    resolve_federation_context,
+)
 from opendv.storage.sql_compiler.ddl_builders import (
     ZONE_SCHEMAS,
     excluded_business_sat_names,
@@ -219,6 +223,12 @@ class ParquetEmitter:
         output_dir.mkdir(parents=True, exist_ok=True)
         aliases = assign_physical_aliases(ir, "parquet", locks=locks)
         planned_hubs, excluded_links, excluded_sats = planned_exclusion_sets(ir)
+        fed = (
+            resolve_federation_context(ir)
+            if (ir.mounted_contracts or ir.logical_ports)
+            else None
+        )
+        non_owner_hubs = fed.non_owner_hubs if fed is not None else frozenset()
         wave = ir.wave_number
         data_map = rows_by_entity or {}
         written: list[str] = []
@@ -252,7 +262,7 @@ class ParquetEmitter:
 
         # Z2/Z3 Hubs
         for h in ir.hubs:
-            if h.hub_name in planned_hubs:
+            if h.hub_name in planned_hubs or h.hub_name in non_owner_hubs:
                 continue
             phys = aliases.get(h.hub_name, h.hub_name)
             rel = f"{ZONE_SCHEMAS[h.zone_id]}/{phys}/wave=W{wave:03d}/part-00000.zstd.parquet"
@@ -428,6 +438,13 @@ class ParquetEmitter:
             rel = f"z3_derived/{phys}/latest/part-00000.zstd.parquet"
             _write_table(rel, pb_cols, list(data_map.get(pb.object_name, ())))
 
+        if fed is not None:
+            for p_rel, p_json in sorted(build_port_descriptor_files(ir).items()):
+                dest = output_dir / p_rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text(p_json, encoding="utf-8", newline="\n")
+                written.append(p_rel)
+
         schema_manifest = {"wave_number": wave, "tables": manifest_tables}
         (output_dir / "schema_manifest.json").write_text(
             json.dumps(schema_manifest, indent=2, sort_keys=True) + "\n",
@@ -445,6 +462,11 @@ class ParquetEmitter:
             physical_aliases=aliases,
             eval_receipts=["EVAL-FMT-02"],
             generated_files=sorted([*written, "target_manifest.json"]),
+            stubbed_boundary_hub_count=len(non_owner_hubs),
+            mounted_contract_digests={
+                f"{mc.upstream_project_id}:{mc.entity_name}": mc.contract_sha256
+                for mc in ir.mounted_contracts
+            },
         )
         (output_dir / "target_manifest.json").write_text(
             manifest.model_dump_json(indent=2) + "\n",

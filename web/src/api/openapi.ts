@@ -2,6 +2,7 @@ import { INGESTION_ROUTES } from "./ingestionTypes";
 import type { components } from "./types.generated";
 import { VISIBILITY_ROUTES } from "./visibilityTypes";
 
+export * from "./conformanceClient";
 export * from "./ingestionTypes";
 export * from "./visibilityTypes";
 
@@ -133,7 +134,7 @@ export type CertifiedSatelliteSpec = S["CertifiedSatelliteSpec"];
 export type RefTableSpec = S["RefTableSpec"];
 export type PitBridgeSpec = S["PitBridgeSpec"];
 export type MartViewSpec = S["MartViewSpec"];
-export type IRField = S["IRField"];
+export type IRField = S["IRField-Output"];
 
 export type TargetManifest = S["TargetManifest"];
 export type ArtifactFileSpec = S["ArtifactFileSpec"];

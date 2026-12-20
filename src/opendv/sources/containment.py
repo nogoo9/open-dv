@@ -4,103 +4,60 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
 from opendv.models.grounding_packets import ContainmentDiagnostics
-from opendv.models.modeling_preferences import PkContainmentOverlap
+from opendv.models.modeling_preferences import PkContainmentOverlap, ProvingRowStorePort
 from opendv.models.pii_tokenizer import tokenize_pii_scalar
-from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
-from opendv.models.vault_ir import DecimalType, map_sql_to_portable_type
+from opendv.models.sources import SourceProfile, TableProfile
+from opendv.sources._containment_capped import (
+    EvalCandidate as _EvalCandidate,
+)
+from opendv.sources._containment_capped import (
+    FallbackRowMapping,
+    build_capped_fallback_indexes,
+    build_digest_indexes,
+    extract_col_digests,
+    finalize_single_overlaps,
+    probe_capped_fallback_targets,
+)
 from opendv.sources._containment_composite import evaluate_composite_fks
 from opendv.sources._containment_helpers import (
     ColEntry,
     canonicalize_key_value,
     digest_scalar,
     digest_tuple,
-    infer_edge_cardinality,
-    is_fk_sentinel_value,
     is_int_seq_coincidence,
     is_target_col,
     matches_table_stem,
     normalize_salt,
     normalize_zero_padded_int_text,
-    right_rank,
     self_hierarchy_valid,
     should_skip_column,
     to_overlap_dto,
     type_family,
 )
+from opendv.sources._profiler_batch import ProvingRowStoreMapping
 
-
-@dataclass
-class _EvalCandidate:
-    left: ColEntry
-    right: ColEntry
-    overlap_ratio: float
-    reverse_overlap: float
-    is_declared_fk: bool
-    edge_kind: Literal["foreign_key", "self_table_hierarchy", "composite_fk", "lookup"]
-    confidence_tier: Literal["HIGH", "MEDIUM", "LOW_SUPPRESSED"]
-    compared_hashes: int
-    right_distinct: int
-
-
-def _extract_col_digests(
-    rows: Sequence[Mapping[str, Any]],
-    col: ColumnProfile,
-    *,
-    salt_bytes: bytes,
-    digest_cache: dict[str, int] | None = None,
-) -> tuple[set[int], list[str], int, int]:
-    digests: set[int] = set()
-    raw_texts: list[str] = []
-    valid_row_count = 0
-    sentinel_filtered_count = 0
-    col_name = col.col_name
-    sql_type = col.sql_type
-    format_shape = col.format_shape
-    is_pk = col.is_pk
-    is_dec = isinstance(map_sql_to_portable_type(sql_type), DecimalType)
-    for row in rows:
-        raw_val = row.get(col_name)
-        if not is_pk and is_fk_sentinel_value(raw_val, col):
-            sentinel_filtered_count += 1
-            continue
-        canon = canonicalize_key_value(
-            raw_val,
-            sql_type=sql_type,
-            format_shape=format_shape,
-            is_pk=is_pk,
-            is_decimal_type=is_dec,
-            col=col,
-        )
-        if canon is None:
-            continue
-        valid_row_count += 1
-        raw_texts.append(canon)
-        if digest_cache is not None:
-            d = digest_cache.get(canon)
-            if d is None:
-                d = digest_scalar(canon, salt_bytes=salt_bytes)
-                digest_cache[canon] = d
-            digests.add(d)
-        else:
-            digests.add(digest_scalar(canon, salt_bytes=salt_bytes))
-    return digests, raw_texts, valid_row_count, sentinel_filtered_count
+_STREAM_BATCH_SIZE: Final[int] = 64
+_MIN_COMPOSITE_CAND_OVERLAP: Final[float] = 0.65
 
 
 def compute_pk_containment_overlaps_with_diagnostics(
     profiles: Sequence[SourceProfile],
-    source_rows_by_table: Mapping[str, Sequence[Mapping[str, Any]]],
+    source_rows_by_table: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
     *,
     table_sample_flags: Mapping[str, bool] | None = None,
     target_key_digests_by_table: Mapping[str, Mapping[str, Sequence[int]]] | None = None,
     digest_salt: bytes | str | None = None,
     capped_target_tables: Collection[str] | None = None,
+    proving_row_store: ProvingRowStorePort | None = None,
 ) -> tuple[list[PkContainmentOverlap], ContainmentDiagnostics]:
     """Compute single/composite FK->PK containment overlaps and isolated diagnostics."""
-    salt_bytes = normalize_salt(digest_salt)
+    base_rows: Mapping[str, Sequence[Mapping[str, Any]]] = (
+        source_rows_by_table if source_rows_by_table is not None else {}
+    )
+    salt_bytes: bytes | None = normalize_salt(digest_salt) if digest_salt is not None else None
     sample_flags = table_sample_flags or {}
     target_digests_map = target_key_digests_by_table or {}
     capped_set: set[str] = set(capped_target_tables or ())
@@ -110,22 +67,61 @@ def compute_pk_containment_overlaps_with_diagnostics(
     col_by_tbl: dict[str, dict[str, ColEntry]] = defaultdict(dict)
     digest_cache: dict[str, int] = {}
 
-    for prof in profiles:
-        for tbl in prof.tables:
-            rows = source_rows_by_table.get(tbl.table_id, ())
+    all_profile_tables: list[tuple[str, TableProfile]] = [
+        (prof.source_id, tbl) for prof in profiles for tbl in prof.tables
+    ]
+    missing_store_ids = (
+        [tbl.table_id for _, tbl in all_profile_tables if tbl.table_id not in base_rows]
+        if proving_row_store is not None
+        else []
+    )
+
+    if salt_bytes is None and proving_row_store is not None and missing_store_ids:
+        first_chunk_ids = {tbl.table_id for _, tbl in all_profile_tables[:_STREAM_BATCH_SIZE]}
+        if not any(tid in first_chunk_ids for tid in missing_store_ids):
+            _, _, peek_salt = proving_row_store.load_tables_for_batch([missing_store_ids[0]])
+            if peek_salt is not None:
+                salt_bytes = normalize_salt(peek_salt)
+
+    for start in range(0, len(all_profile_tables), _STREAM_BATCH_SIZE):
+        chunk = all_profile_tables[start : start + _STREAM_BATCH_SIZE]
+        batch_rows: dict[str, list[dict[str, Any]]] = {}
+        batch_flags: dict[str, bool] = {}
+        if proving_row_store is not None:
+            need_ids = [tbl.table_id for _, tbl in chunk if tbl.table_id not in base_rows]
+            if need_ids:
+                batch_rows, batch_flags, batch_salt = proving_row_store.load_tables_for_batch(
+                    need_ids
+                )
+                if salt_bytes is None and batch_salt is not None:
+                    salt_bytes = normalize_salt(batch_salt)
+        eff_salt = salt_bytes if salt_bytes is not None else normalize_salt(None)
+
+        for source_id, tbl in chunk:
+            rows: Sequence[Mapping[str, Any]] = (
+                base_rows[tbl.table_id]
+                if tbl.table_id in base_rows
+                else batch_rows.get(tbl.table_id, ())
+            )
             tbl_digests = target_digests_map.get(tbl.table_id, {})
-            is_complete = bool(sample_flags.get(tbl.table_id, bool(rows)))
+            if tbl.table_id in sample_flags:
+                is_complete = bool(sample_flags[tbl.table_id])
+            elif tbl.table_id in batch_flags:
+                is_complete = bool(batch_flags[tbl.table_id])
+            else:
+                is_complete = bool(rows)
             if not rows and not tbl_digests:
                 continue
             for key_vals in tbl_digests.values():
                 if len(key_vals) >= 10_000 and tbl.row_count_est > 10_000:
                     capped_set.add(tbl.table_id)
-            table_entries.append((prof.source_id, tbl, is_complete))
+            table_entries.append((source_id, tbl, is_complete))
 
+            pk_count = sum(1 for c in tbl.columns if c.is_pk)
             for col in tbl.columns:
                 if should_skip_column(col):
                     continue
-                is_tgt = is_target_col(tbl, col)
+                is_tgt = is_target_col(tbl, col, pk_count=pk_count)
                 pre_digests = tbl_digests.get(col.col_name)
                 if is_tgt and not is_complete and pre_digests:
                     digests = {int(d) for d in pre_digests}
@@ -133,8 +129,8 @@ def compute_pk_containment_overlaps_with_diagnostics(
                     valid_rows = tbl.row_count_est
                     sentinel_cnt = 0
                 else:
-                    digests, raw_texts, valid_rows, sentinel_cnt = _extract_col_digests(
-                        rows, col, salt_bytes=salt_bytes, digest_cache=digest_cache
+                    digests, raw_texts, valid_rows, sentinel_cnt = extract_col_digests(
+                        rows, col, salt_bytes=eff_salt, digest_cache=digest_cache
                     )
                 if not digests:
                     continue
@@ -159,7 +155,7 @@ def compute_pk_containment_overlaps_with_diagnostics(
                             for nv in set(nvals):
                                 nd = digest_cache.get(nv)
                                 if nd is None:
-                                    nd = digest_scalar(nv, salt_bytes=salt_bytes)
+                                    nd = digest_scalar(nv, salt_bytes=eff_salt)
                                     digest_cache[nv] = nd
                                 norm_digests.add(nd)
                     elif fam == "NUMERIC" and (
@@ -167,7 +163,7 @@ def compute_pk_containment_overlaps_with_diagnostics(
                     ):
                         norm_digests = set(digests)
                 entry = ColEntry(
-                    source_id=prof.source_id,
+                    source_id=source_id,
                     table=tbl,
                     col=col,
                     digests=digests,
@@ -183,27 +179,39 @@ def compute_pk_containment_overlaps_with_diagnostics(
                 col_entries.append(entry)
                 col_by_tbl[tbl.table_id][col.col_name] = entry
 
+    if salt_bytes is None:
+        salt_bytes = normalize_salt(None)
+    if proving_row_store is not None and missing_store_ids:
+        lazy_store_rows = ProvingRowStoreMapping(proving_row_store, missing_store_ids)
+        row_lookup: Mapping[str, Sequence[Mapping[str, Any]]] = (
+            FallbackRowMapping(base_rows, lazy_store_rows) if base_rows else lazy_store_rows
+        )
+    else:
+        row_lookup = base_rows
+
+    comp_pk_table_ids = {
+        tbl.table_id
+        for _, tbl, _ in table_entries
+        if 2 <= sum(1 for c in tbl.columns if c.is_pk) <= 4
+    }
     target_list = [e for e in col_entries if e.is_target]
     has_pii_targets = any(t.col.pii_tags for t in target_list)
     has_pii_lefts = any(e.col.pii_tags for e in col_entries)
-    inverted_index: dict[int, list[int]] = defaultdict(list)
-    norm_inverted_index: dict[int, list[int]] = defaultdict(list)
-    pii_target_inverted_index: dict[int, list[int]] = defaultdict(list)
-    for t_idx, tgt in enumerate(target_list):
-        for d in tgt.digests:
-            inverted_index[d].append(t_idx)
-        for nd in tgt.numeric_norm_digests:
-            norm_inverted_index[nd].append(t_idx)
-        if has_pii_lefts and not tgt.col.pii_tags and tgt.raw_texts:
-            tok_tgt_digests = {
-                digest_scalar(tok, salt_bytes=salt_bytes)
-                for txt in tgt.raw_texts
-                if (tok := tokenize_pii_scalar(txt, salt=salt_bytes)) is not None
-            }
-            for td in tok_tgt_digests:
-                pii_target_inverted_index[td].append(t_idx)
+    (
+        inverted_index,
+        nonpk_inverted_index,
+        norm_inverted_index,
+        pii_target_inverted_index,
+    ) = build_digest_indexes(
+        target_list, has_pii_lefts=has_pii_lefts, salt_bytes=salt_bytes
+    )
+
+    capped_fallback_index, capped_declared_index = build_capped_fallback_indexes(
+        target_list, capped_set
+    )
 
     valid_pairs: dict[tuple[str, str, str, str], _EvalCandidate] = {}
+    composite_cand_pairs: set[tuple[str, str]] = set()
     suppressed_records: list[PkContainmentOverlap] = []
     suppression_counts: Counter[str] = Counter()
     pii_asym_pairs: list[str] = []
@@ -244,25 +252,40 @@ def compute_pk_containment_overlaps_with_diagnostics(
             )
         )
 
+    inv_get = inverted_index.get
+    nonpk_get = nonpk_inverted_index.get if nonpk_inverted_index else None
+    norm_get = norm_inverted_index.get
+    pii_get = pii_target_inverted_index.get
     for left in col_entries:
-        hits: Counter[int] = Counter()
+        hits: dict[int, int] = {}
         for d in left.digests:
-            for t_idx in inverted_index.get(d, ()):
-                hits[t_idx] += 1
+            bucket = inv_get(d)
+            if bucket is not None:
+                for t_idx in bucket:
+                    hits[t_idx] = hits.get(t_idx, 0) + 1
+            if nonpk_get is not None:
+                np_bucket = nonpk_get(d)
+                if np_bucket is not None:
+                    for t_idx in np_bucket:
+                        hits[t_idx] = hits.get(t_idx, 0) + 1
 
-        norm_hits: Counter[int] = Counter()
+        norm_hits: dict[int, int] = {}
         if left.numeric_norm_digests:
+            l_zp = left.has_zero_padded_digits
+            l_num = left.type_family == "NUMERIC"
             for nd in left.numeric_norm_digests:
-                for t_idx in norm_inverted_index.get(nd, ()):
-                    rt = target_list[t_idx]
-                    if (
-                        (left.has_zero_padded_digits and rt.type_family == "NUMERIC")
-                        or (left.type_family == "NUMERIC" and rt.has_zero_padded_digits)
-                        or (left.has_zero_padded_digits and rt.has_zero_padded_digits)
-                    ):
-                        norm_hits[t_idx] += 1
+                nbucket = norm_get(nd)
+                if nbucket is not None:
+                    for t_idx in nbucket:
+                        rt = target_list[t_idx]
+                        if (
+                            (l_zp and rt.type_family == "NUMERIC")
+                            or (l_num and rt.has_zero_padded_digits)
+                            or (l_zp and rt.has_zero_padded_digits)
+                        ):
+                            norm_hits[t_idx] = norm_hits.get(t_idx, 0) + 1
 
-        pii_probe_hits: Counter[int] = Counter()
+        pii_probe_hits: dict[int, int] = {}
         if has_pii_targets and not left.col.pii_tags and left.raw_texts:
             tok_digests = {
                 digest_scalar(tok, salt_bytes=salt_bytes)
@@ -270,30 +293,37 @@ def compute_pk_containment_overlaps_with_diagnostics(
                 if (tok := tokenize_pii_scalar(txt, salt=salt_bytes)) is not None
             }
             for td in tok_digests:
-                for t_idx in inverted_index.get(td, ()):
-                    if target_list[t_idx].col.pii_tags:
-                        pii_probe_hits[t_idx] += 1
+                for getter in (inv_get, nonpk_get):
+                    if getter is None:
+                        continue
+                    tbucket = getter(td)
+                    if tbucket is not None:
+                        for t_idx in tbucket:
+                            if target_list[t_idx].col.pii_tags:
+                                pii_probe_hits[t_idx] = pii_probe_hits.get(t_idx, 0) + 1
         elif left.col.pii_tags and pii_target_inverted_index:
             for d in left.digests:
-                for t_idx in pii_target_inverted_index.get(d, ()):
-                    pii_probe_hits[t_idx] += 1
+                pbucket = pii_get(d)
+                if pbucket is not None:
+                    for t_idx in pbucket:
+                        pii_probe_hits[t_idx] = pii_probe_hits.get(t_idx, 0) + 1
 
-        probed_targets = set(hits.keys()) | set(norm_hits.keys()) | set(pii_probe_hits.keys())
-        if not left.col.is_pk:
-            for t_idx, right in enumerate(target_list):
-                if t_idx in probed_targets or left.table.table_id == right.table.table_id:
-                    continue
-                if (
-                    not right.is_complete
-                    and right.table.table_id in capped_set
-                    and (
-                        matches_table_stem(right.table.table_name, left.col.col_name)
-                        or left.col.fk_ref == f"{right.table.table_name}.{right.col.col_name}"
-                    )
-                ):
-                    probed_targets.add(t_idx)
+        probed_targets: set[int] = set(hits)
+        if norm_hits:
+            probed_targets.update(norm_hits)
+        if pii_probe_hits:
+            probed_targets.update(pii_probe_hits)
+        if not left.col.is_pk and capped_set:
+            probe_capped_fallback_targets(
+                left, target_list, capped_fallback_index, capped_declared_index, probed_targets
+            )
+        if not probed_targets:
+            continue
 
-        for t_idx in sorted(probed_targets):
+        ordered_targets = (
+            probed_targets if len(probed_targets) == 1 else sorted(probed_targets)
+        )
+        for t_idx in ordered_targets:
             right = target_list[t_idx]
             if left.table.table_id == right.table.table_id and (
                 left.col.col_name == right.col.col_name or left.col.is_pk
@@ -317,6 +347,13 @@ def compute_pk_containment_overlaps_with_diagnostics(
                 right_denom = len(right.digests)
             overlap_ratio = shared / left_denom
             rev_overlap = shared / right_denom
+            if (
+                not is_self
+                and right.col.is_pk
+                and right.table.table_id in comp_pk_table_ids
+                and overlap_ratio >= _MIN_COMPOSITE_CAND_OVERLAP
+            ):
+                composite_cand_pairs.add((left.table.table_id, right.table.table_id))
             pair_label = (
                 f"{left.table.table_id}.{left.col.col_name}"
                 f"->{right.table.table_id}.{right.col.col_name}"
@@ -390,7 +427,7 @@ def compute_pk_containment_overlaps_with_diagnostics(
                 continue
 
             if is_self and not self_hierarchy_valid(
-                left, right, source_rows_by_table.get(left.table.table_id, ())
+                left, right, row_lookup.get(left.table.table_id, ())
             ):
                 _record_suppressed(
                     left,
@@ -452,68 +489,16 @@ def compute_pk_containment_overlaps_with_diagnostics(
                 right_distinct=right_denom,
             )
 
-    final_single: list[PkContainmentOverlap] = []
-    consumed_reverse: set[tuple[str, str, str, str]] = set()
-    for key in sorted(valid_pairs):
-        if key in consumed_reverse:
-            continue
-        cand = valid_pairs[key]
-        rev_key = (key[2], key[3], key[0], key[1])
-        rev = valid_pairs.get(rev_key)
-        chosen = cand
-        if rev is not None:
-            consumed_reverse.add(rev_key)
-            r_fwd = right_rank(
-                cand.right.table, cand.right.col, cand.right_distinct, cand.overlap_ratio
-            )
-            r_rev = right_rank(
-                rev.right.table, rev.right.col, rev.right_distinct, rev.overlap_ratio
-            )
-            if r_rev > r_fwd:
-                chosen = rev
-        l_sole_pk = chosen.left.col.is_pk and sum(
-            1 for c in chosen.left.table.columns if c.is_pk
-        ) == 1
-        r_full_pk = chosen.right.col.is_pk and sum(
-            1 for c in chosen.right.table.columns if c.is_pk
-        ) == 1
-        card = infer_edge_cardinality(
-            left_distinct=chosen.compared_hashes,
-            left_valid_rows=chosen.left.valid_row_count,
-            left_is_sole_pk=l_sole_pk,
-            right_distinct=chosen.right_distinct,
-            right_valid_rows=chosen.right.valid_row_count,
-            right_is_full_pk=r_full_pk,
-            right_pk_uniqueness=chosen.right.table.pk_uniqueness_ratio,
-        )
-        final_single.append(
-            to_overlap_dto(
-                chosen.left.source_id,
-                chosen.left.table.table_id,
-                [chosen.left.col.col_name],
-                chosen.right.source_id,
-                chosen.right.table.table_id,
-                [chosen.right.col.col_name],
-                overlap_ratio=chosen.overlap_ratio,
-                compared_hashes=chosen.compared_hashes,
-                reverse_overlap=chosen.reverse_overlap,
-                right_distinct=chosen.right_distinct,
-                left_is_complete=chosen.left.is_complete,
-                right_is_complete=chosen.right.is_complete,
-                edge_kind=chosen.edge_kind,
-                confidence_tier=chosen.confidence_tier,
-                sentinel_filtered_count=chosen.left.sentinel_filtered_count,
-                inferred_cardinality=card,
-            )
-        )
+    final_single = finalize_single_overlaps(valid_pairs)
 
     composite_overlaps = evaluate_composite_fks(
         table_entries,
         col_by_tbl,
-        source_rows_by_table,
+        row_lookup,
         target_digests_map,
         set(valid_pairs.keys()),
         salt_bytes=salt_bytes,
+        composite_candidate_pairs=composite_cand_pairs,
     )
 
     all_overlaps = [*final_single, *composite_overlaps]

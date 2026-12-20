@@ -40,6 +40,9 @@ ACTIVE_V2_DOCS = [
     "docs/components/scoring/README.md",
     "docs/components/scoring/user-guide.md",
     "docs/components/scoring/contributor-guide.md",
+    "docs/components/conformance/README.md",
+    "docs/components/conformance/user-guide.md",
+    "docs/components/conformance/contributor-guide.md",
     "docs/designs/SITEMAP.md",
     "docs/designs/platform-workflow-vision.md",
     "docs/designs/project-state-component.md",
@@ -71,6 +74,7 @@ ALL_DESIGN_DOCS = (
     "docs/designs/cicd-security-and-resilience.md",
     "docs/designs/v2.1.0-final-docs-glossary-and-blog-overhaul.md",
     "docs/designs/vault-constraints-and-scoring-components.md",
+    "docs/designs/enterprise-100k-table-scaling.md",
 )
 
 HISTORICAL_AND_THEORY_DOCS = [

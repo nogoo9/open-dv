@@ -1,6 +1,6 @@
 # Welcome to Open-DV
 
-Open-DV is a local-first workspace for designing, proving, and shipping Data Vault 2.0 data platforms straight from your existing databases, spreadsheets, and policy documents. Instead of writing thousands of SQL lines by hand or letting an LLM guess at unverified joins, Open-DV separates business meaning, physical source profiles, and certified warehouse code across auditable steps that scale from a single CSV to 10,000+ tables.
+Open-DV is a local-first workspace for designing, proving, and shipping Data Vault 2.0 data platforms straight from your existing databases, spreadsheets, and policy documents. Instead of writing thousands of SQL lines by hand or letting an LLM guess at unverified joins, Open-DV separates business meaning, physical source profiles, and certified warehouse code across auditable steps that scale from a single CSV to 5,000 tables per domain (100,000+ federated across teams).
 
 ## Why Data Vault 2.0?
 

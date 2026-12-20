@@ -71,13 +71,19 @@ export function MilestoneNarratorBar({
 				</span>
 				{latest && (
 					<span className="text-sm" style={{ color: "var(--on-dark-soft)" }}>
-						[{latest.event_type} #{latest.seq}]{" "}
-						{String(
-							latest.payload.stage ??
-								latest.payload.stage_id ??
-								latest.payload.summary ??
-								latest.payload.message ??
-								"",
+						{live && latest.event_type === "HOLD_CHECKPOINTED" ? (
+							"Resuming run..."
+						) : (
+							<>
+								[{latest.event_type} #{latest.seq}]{" "}
+								{String(
+									latest.payload.stage ??
+										latest.payload.stage_id ??
+										latest.payload.summary ??
+										latest.payload.message ??
+										"",
+								)}
+							</>
 						)}
 					</span>
 				)}

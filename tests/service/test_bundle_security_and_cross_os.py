@@ -1336,7 +1336,6 @@ def test_explicit_stop_roots_allows_symlinked_outer_root_rejects_inner_and_leaf(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from opendv.service.bundles import inspect_and_verify_archive, safe_extract_binary_entries
-    import opendv.service.bundles.zip_guard as zg
 
     real_parent = tmp_path / "real_parent"
     real_ws = real_parent / "ws"
@@ -1532,7 +1531,7 @@ def test_target_manifest_binary_exemption_and_validation(tmp_path: Path) -> None
     )
     ok_zip = builder.build_valid_bundle("tm_ok.opendv.zip", mode="full_demo", entries=ok_entries)
     verified = inspect_and_verify_archive(ok_zip)
-    assert TARGET_MANIFEST_ENTRY in verified.json_entries
+    assert TARGET_MANIFEST_ENTRY in verified.json_entry_names
     assert TARGET_MANIFEST_ENTRY not in verified.binary_entries
     assert "targets/duckdb_local/am-ibor-2026.duckdb" in verified.binary_entries
 
@@ -1587,6 +1586,7 @@ def test_target_manifest_binary_exemption_and_validation(tmp_path: Path) -> None
 def test_json_depth_lexer_escapes_recursion_and_size_caps(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    import opendv.service.bundles._streaming_jsonl as sj
     import opendv.service.bundles.zip_guard as zg
     from opendv.service.bundles import inspect_and_verify_archive
 
@@ -1600,7 +1600,7 @@ def test_json_depth_lexer_escapes_recursion_and_size_caps(
         "tricky_strings.opendv.zip",
         entries=builder._base_core_entries(extra_entries={"extra/strings.json": tricky_str}),
     )
-    assert "extra/strings.json" in inspect_and_verify_archive(tricky_zip).json_entries
+    assert "extra/strings.json" in inspect_and_verify_archive(tricky_zip).json_entry_names
 
     # 2. Structural depth 64 passes; depth 65 fails WITHOUT calling json.loads
     depth64 = (("[" * 64) + "0" + ("]" * 64)).encode("utf-8")
@@ -1608,7 +1608,7 @@ def test_json_depth_lexer_escapes_recursion_and_size_caps(
         "depth64.opendv.zip",
         entries=builder._base_core_entries(extra_entries={"extra/d64.json": depth64}),
     )
-    assert "extra/d64.json" in inspect_and_verify_archive(d64_zip).json_entries
+    assert "extra/d64.json" in inspect_and_verify_archive(d64_zip).json_entry_names
 
     depth65 = (("[" * 65) + "0" + ("]" * 65)).encode("utf-8")
     d65_zip = builder.build_valid_bundle(
@@ -1616,13 +1616,13 @@ def test_json_depth_lexer_escapes_recursion_and_size_caps(
         entries=builder._base_core_entries(extra_entries={"extra/d65.json": depth65}),
     )
     loads_calls: list[str] = []
-    orig_loads = zg.json.loads
+    orig_loads = json.loads
 
     def _spy_loads(s: str, *args: Any, **kwargs: Any) -> Any:
         loads_calls.append(s)
         return orig_loads(s, *args, **kwargs)
 
-    monkeypatch.setattr(zg.json, "loads", _spy_loads)
+    monkeypatch.setattr(json, "loads", _spy_loads)
     with pytest.raises(OpenDVError) as exc_d65:
         inspect_and_verify_archive(d65_zip)
     assert exc_d65.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
@@ -1644,7 +1644,7 @@ def test_json_depth_lexer_escapes_recursion_and_size_caps(
             raise RecursionError("max recursion depth exceeded")
         return orig_loads(s, *args, **kwargs)
 
-    monkeypatch.setattr(zg.json, "loads", _rec_loads)
+    monkeypatch.setattr(json, "loads", _rec_loads)
     rec_zip = builder.build_valid_bundle(
         "rec.opendv.zip",
         entries=builder._base_core_entries(extra_entries={"extra/rec.json": b'{"trigger_rec":1}'}),
@@ -1652,7 +1652,7 @@ def test_json_depth_lexer_escapes_recursion_and_size_caps(
     with pytest.raises(OpenDVError) as exc_rec:
         inspect_and_verify_archive(rec_zip)
     assert exc_rec.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
-    monkeypatch.setattr(zg.json, "loads", orig_loads)
+    monkeypatch.setattr(json, "loads", orig_loads)
 
     # 5. > 16 MB single .json -> 413; > 16 MB single .jsonl line -> 413; 20 MB multi-line .jsonl passes
     from opendv.models.json_hasher import dumps_jcs_bytes
@@ -1701,7 +1701,7 @@ def test_json_depth_lexer_escapes_recursion_and_size_caps(
     ok_20mb_jsonl_zip = _stored_valid_zip(
         "ok_20mb_jsonl.opendv.zip", {"extra/lines.jsonl": ten_mb_line + ten_mb_line}
     )
-    assert "extra/lines.jsonl" in inspect_and_verify_archive(ok_20mb_jsonl_zip).json_entries
+    assert "extra/lines.jsonl" in inspect_and_verify_archive(ok_20mb_jsonl_zip).json_entry_names
 
     # 6. > 32 MB cumulative decoded JSON (< 250 MB total) -> 413
     twelve_mb = b'{"s":"' + (b"c" * (12 * 1024 * 1024)) + b'"}'
@@ -1861,7 +1861,7 @@ def test_target_manifest_case_variants_enforced_and_staged_canonically(
         ),
     )
     verified = inspect_and_verify_archive(ok_zip)
-    assert tm_entry_name in verified.json_entries
+    assert tm_entry_name in verified.json_entry_names
     assert tm_entry_name not in verified.binary_entries
 
     ok_home = tmp_path / "ok_tm_home"

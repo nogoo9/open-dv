@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="640" viewBox="0 0 1120 640" role="img" aria-labelledby="cf-title cf-desc">
+  <title id="cf-title">Enterprise Conformance Federation, Copy-on-Pin Mounts and Logical Port Views</title>
+  <desc id="cf-desc">Multi-team federation walkthrough showing a conflict-free one-file-per-contract Git Conformance Pack governing independent Equities (HUB_FEEDER) and FixedIncome (TIER_3_LOCAL_SCOPED plus sal_instrument crosswalk) domain projects, feeding a Zone-3 consumer project (AssetRisk_BV) through copy-on-pin mounted_contracts and backward-compatible vw_port_* Logical Port views with offline Witness Vector Algorithm A.5 proving and cost-fenced Step-7 Estate SQL packs.</desc>
+  <defs>
+    <marker id="cf-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+    <marker id="cf-terra" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
+    </marker>
+    <marker id="cf-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1b5e2d" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="640" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <rect x="24" y="20" width="136" height="24" rx="12" fill="#1b5e2d" />
+  <text x="92" y="36" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">WALKTHROUGH B</text>
+  <text x="172" y="38" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="18" font-weight="700">Federating 100,000+ Tables Across Autonomous Teams via Git</text>
+  <text x="24" y="60" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Zero shared SQLite lock files · Zero duplicate Hub DDL · Offline Witness Vector hash proofs · Non-breaking vw_port_* evolution.</text>
+
+  <!-- TOP: Git Enterprise Conformance Pack -->
+  <rect x="190" y="78" width="740" height="106" rx="12" fill="#e7f2ef" stroke="#145349" stroke-width="1.6" />
+  <text x="560" y="101" text-anchor="middle" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">GIT ENTERPRISE CONFORMANCE PACK (opendv registry · ZERO SHARED manifest.json)</text>
+
+  <rect x="210" y="114" width="224" height="56" rx="8" fill="#ffffff" stroke="#145349" stroke-width="1.2" />
+  <text x="224" y="135" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">registry/hubs/hub_instrument.json</text>
+  <text x="224" y="154" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Glossary + GrainLock + epoch + Witnesses</text>
+
+  <rect x="448" y="114" width="224" height="56" rx="8" fill="#ffffff" stroke="#145349" stroke-width="1.2" />
+  <text x="462" y="135" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">registry/crosswalks/sal_instr.json</text>
+  <text x="462" y="154" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Deterministic ref_* / port crosswalks</text>
+
+  <rect x="686" y="114" width="224" height="56" rx="8" fill="#ffffff" stroke="#145349" stroke-width="1.2" />
+  <text x="700" y="135" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">registry/domains/&lt;project&gt;.json</text>
+  <text x="700" y="154" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Owned tables &amp; Hubs (disjoint PRs)</text>
+
+  <!-- Arrows down to Producer A and B -->
+  <line x1="322" y1="184" x2="250" y2="218" stroke="#145349" stroke-width="2" marker-end="url(#cf-teal)" />
+  <line x1="798" y1="184" x2="870" y2="218" stroke="#145349" stroke-width="2" marker-end="url(#cf-teal)" />
+  <line x1="560" y1="184" x2="560" y2="218" stroke="#145349" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#cf-teal)" />
+
+  <!-- MIDDLE ROW: Producers & Logical Port Layer -->
+  <!-- Left: Equities (HUB_FEEDER) -->
+  <rect x="24" y="222" width="336" height="148" rx="12" fill="#ffffff" stroke="#145349" stroke-width="1.5" />
+  <rect x="40" y="236" width="124" height="20" rx="10" fill="#145349" />
+  <text x="102" y="250" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="9.5" font-weight="700">HUB_FEEDER DOMAIN</text>
+  <text x="176" y="251" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13.5" font-weight="700">Equities Vault</text>
+  <text x="40" y="278" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• Maps (isin, mic) → hub_instrument (Gate V5)</text>
+  <text x="40" y="297" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• Emits hub_instrument__feeder_equities.sql</text>
+  <text x="40" y="316" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">Zero duplicate CREATE TABLE hub_instrument</text>
+  <text x="40" y="340" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">Wave 2 splits sat_eq_instr → sat_eq_instr_ext_v2</text>
+  <text x="40" y="355" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">Exports vw_port_equities_instrument</text>
+
+  <!-- Center: Copy-on-Pin & Logical Port Views -->
+  <rect x="386" y="222" width="348" height="148" rx="12" fill="#fff8ee" stroke="#e8a55a" stroke-width="1.6" />
+  <text x="560" y="246" text-anchor="middle" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">COPY-ON-PIN ADAPTER CONTRACT</text>
+  <rect x="404" y="258" width="312" height="44" rx="8" fill="#ffffff" stroke="#e8a55a" stroke-width="1.2" />
+  <text x="560" y="277" text-anchor="middle" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">core.mounted_contract (immutable snapshot)</text>
+  <text x="560" y="293" text-anchor="middle" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">opendv project mount add · zero sibling DB reads</text>
+  <rect x="404" y="310" width="312" height="46" rx="8" fill="#ffffff" stroke="#145349" stroke-width="1.2" />
+  <text x="560" y="329" text-anchor="middle" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">vw_port_* · COALESCE(s_ext.col, s_base.col)</text>
+  <text x="560" y="346" text-anchor="middle" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10">EVO-01/04/06 safe · Breaking drop → 409 CONFLICT</text>
+
+  <!-- Right: FixedIncome (TIER_3 -> sal_*) -->
+  <rect x="760" y="222" width="336" height="148" rx="12" fill="#ffffff" stroke="#cc785c" stroke-width="1.5" />
+  <rect x="776" y="236" width="136" height="20" rx="10" fill="#8f442d" />
+  <text x="844" y="250" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="9.5" font-weight="700">OFFLINE RECONCILE</text>
+  <text x="922" y="251" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13.5" font-weight="700">FixedIncome Vault</text>
+  <text x="776" y="278" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• Seals locally as TIER_3_LOCAL_SCOPED</text>
+  <text x="776" y="297" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• Later adds sal_instrument crosswalk</text>
+  <text x="776" y="316" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="9.5">Zero Raw Vault re-hashing (INV-04)</text>
+  <text x="776" y="340" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">Direct raw sat_* mounts blocked (DV-CONF-003)</text>
+  <text x="776" y="355" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="9.5">Exports vw_port_fixedincome_bond</text>
+
+  <!-- Arrows into Center Adapter -->
+  <line x1="360" y1="306" x2="384" y2="306" stroke="#145349" stroke-width="2" marker-end="url(#cf-teal)" />
+  <line x1="760" y1="306" x2="736" y2="306" stroke="#8f442d" stroke-width="2" marker-end="url(#cf-terra)" />
+
+  <!-- Arrows down to Consumer Z3 -->
+  <line x1="560" y1="370" x2="560" y2="404" stroke="#145349" stroke-width="2" marker-end="url(#cf-teal)" />
+
+  <!-- BOTTOM: Zone-3 Consumer + Offline Witness Prover + 11-Target & Estate SQL -->
+  <rect x="24" y="408" width="1072" height="184" rx="12" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="42" y="432" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">DOWNSTREAM ZONE-3 CONSUMER, OFFLINE PROOF &amp; 11-TARGET STEP-7 COMPILATION</text>
+
+  <rect x="42" y="448" width="320" height="126" rx="8" fill="#ffffff" stroke="#145349" stroke-width="1.5" />
+  <text x="58" y="470" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">AssetRisk_BV (Zero Raw Tables)</text>
+  <text x="58" y="492" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• Runs standalone Stage 3B over mounts</text>
+  <text x="58" y="512" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• Emits lnk_*, brg_*, bv_sat_issuer_exp</text>
+  <text x="58" y="532" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• DV-CONF-001..004 enforce grain &amp; epoch</text>
+  <text x="58" y="556" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">UI: Mounted · Equities@W002 badge</text>
+
+  <line x1="362" y1="511" x2="388" y2="511" stroke="#1b5e2d" stroke-width="2" marker-end="url(#cf-green)" />
+
+  <rect x="392" y="448" width="332" height="126" rx="8" fill="#ffffff" stroke="#1b5e2d" stroke-width="1.5" />
+  <text x="408" y="470" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">Offline Witness Prover (_witness_prover)</text>
+  <text x="408" y="492" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• 3–5 synthetic, PII-free WitnessVectorSpecs</text>
+  <text x="408" y="512" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• Compiles upstream HashRecipeSpec offline</text>
+  <text x="408" y="532" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• Proves bit-exact Alg A.5 join parity</text>
+  <text x="408" y="556" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">Zero raw prod rows · Zero PII in Git</text>
+
+  <line x1="724" y1="511" x2="750" y2="511" stroke="#1b5e2d" stroke-width="2" marker-end="url(#cf-green)" />
+
+  <rect x="754" y="448" width="324" height="126" rx="8" fill="#e7f2ef" stroke="#145349" stroke-width="1.6" />
+  <text x="770" y="470" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">11-Target Output &amp; Estate SQL Pack</text>
+  <text x="770" y="492" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• 8 SQL dialects + dbt {{ source(...) }}</text>
+  <text x="770" y="512" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• Iceberg/Parquet: ports/*.port.json</text>
+  <text x="770" y="532" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">• verification/estate_verification_pack.sql</text>
+  <text x="770" y="556" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="9.5">Exec: duckdb_local · Cloud CI: emit-only</text>
+
+  <text x="24" y="620" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="10">Open-DV v2.4.0 · Layer-2 storage/ stays 100% cloud-driver-free; optional read-only SQL checks run via Layer-4 opt-in.</text>
+</svg>

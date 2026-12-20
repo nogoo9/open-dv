@@ -16,7 +16,7 @@ from opendv.modeling._interrupt_policy import (
     is_blocking_interrupts_enabled,
     question_dedup_key,
 )
-from opendv.modeling._modeling_progress import emit_ctx_progress
+from opendv.modeling._progress_preview import emit_ctx_progress
 from opendv.modeling.models import CandidateState, DVModelingResult
 from opendv.models.diagnostics import ClarificationQuestion, HorizonQuestion
 from opendv.models.modeling_preferences import ModelingPreferences
@@ -136,7 +136,13 @@ def sanitize_clarification_question(question: ClarificationQuestion) -> Clarific
 
 def run_gates_and_tag(ctx: eh.RunCtx, cert_ir: CertifiedVaultIR) -> VerifierReport:
     """Run V1-V6b gates and tag diagnostics with colliding ACTIVE decision IDs."""
-    report = run_v1_to_v6_gates(cert_ir, ctx.base_ctx, prover=ctx.prover, include_v6b=True)
+    report = run_v1_to_v6_gates(
+        cert_ir,
+        ctx.base_ctx,
+        prover=ctx.prover,
+        include_v6b=True,
+        proving_row_store=ctx.req.proving_row_store,
+    )
     attach_conflicting_decision_ids(
         report,
         cert_ir,

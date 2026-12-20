@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from opendv.models.events import GroundingReceipt
 from opendv.models.grounding_ext import PinnedGlossaryRevision
 from opendv.models.json_hasher import sha256_jcs
+from opendv.models.merkle import MerkleArtifactManifest
 from opendv.models.project import TargetManifest
 from opendv.models.project_spi import (
     ARTIFACT_KIND_POLICIES,
@@ -18,6 +19,12 @@ from opendv.models.project_spi import (
     ArtifactWriteOp,
 )
 from opendv.models.vault_ir_certified import CertifiedVaultIR
+from opendv.service.bundles._streaming_jsonl import (
+    LOGICAL_SHA_KEY,
+    MANIFEST_SHA_KEY,
+    compute_manifest_self_sha256,
+    is_merkle_manifest_dict,
+)
 from opendv.service.bundles.zip_guard import CHUNK_SIZE
 
 ARTIFACT_BUNDLE_GROUP_FILE: dict[ArtifactKind, str] = {
@@ -42,6 +49,8 @@ ARTIFACT_BUNDLE_GROUP_FILE: dict[ArtifactKind, str] = {
     ArtifactKind.GROUNDING_RECEIPT: "artifacts/grounding_receipts.jsonl",
     ArtifactKind.OCR_RECEIPT: "artifacts/ocr_receipts.jsonl",
     ArtifactKind.MCP_RECEIPT: "artifacts/external_mcp_receipts.jsonl",
+    ArtifactKind.CONFORMANCE_SNAPSHOT: "artifacts/conformance_snapshots.json",
+    ArtifactKind.MOUNTED_CONTRACT: "artifacts/mounted_contracts.json",
 }
 
 
@@ -89,6 +98,36 @@ def rename_artifact_envelope(
     if orig_pid == resolved_pid or env.payload is None:
         return env
     if env.kind == ArtifactKind.VAULT_IR:
+        if is_merkle_manifest_dict(env.payload):
+            # Under conflict_policy="rename", entity_blobs remain immutable;
+            # logical_content_sha256/content_sha256 recompute from renamed header + sorted_leaves.
+            manifest = MerkleArtifactManifest.model_validate(env.payload)
+            new_header = dict(manifest.header)
+            new_header["project_id"] = resolved_pid
+            hdr_no_hashes = {
+                k: v
+                for k, v in new_header.items()
+                if k not in (LOGICAL_SHA_KEY, MANIFEST_SHA_KEY)
+            }
+            new_logical = compute_manifest_self_sha256(
+                manifest.artifact_kind, hdr_no_hashes, manifest.sorted_leaves
+            )
+            new_header[LOGICAL_SHA_KEY] = new_logical
+            new_manifest_sha = compute_manifest_self_sha256(
+                manifest.artifact_kind, new_header, manifest.sorted_leaves
+            )
+            new_header[MANIFEST_SHA_KEY] = new_manifest_sha
+            new_payload = manifest.model_copy(update={"header": new_header}).model_dump(
+                mode="json"
+            )
+            new_rev_id = f"{env.kind}:{env.key}:{new_manifest_sha[:12]}"
+            return env.model_copy(
+                update={
+                    "revision_id": new_rev_id,
+                    "payload": new_payload,
+                    "content_sha256": new_logical,
+                }
+            )
         ir = CertifiedVaultIR.model_validate(env.payload)
         new_payload = ir.model_copy(update={"project_id": resolved_pid}).model_dump(mode="json")
         return env.model_copy(

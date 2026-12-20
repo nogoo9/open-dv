@@ -13,16 +13,13 @@ from opendv.modeling._horizon_helpers import (
     format_horizon_key,
     horizon_question_dedup_key,
     make_post_steer_exhausted_question,
+    matching_v8_verdict,
     record_horizon_assumptions_from_answers,
     resolve_s606_resume_action,
     with_revert_option,
 )
-from opendv.modeling._modeling_progress import (
-    OnLiveStateFn,
-    emit_horizon_progress,
-    notify_live_state,
-    stage_payload,
-)
+from opendv.modeling._modeling_progress import OnLiveStateFn, stage_payload
+from opendv.modeling._progress_preview import emit_horizon_progress, notify_live_state
 from opendv.modeling._v8_anchor import compute_steering_model_score
 from opendv.modeling.critics import evaluate_v7_and_v6b, run_v8_horizon_critic
 from opendv.modeling.models import make_v8_low_score_question
@@ -37,7 +34,7 @@ from opendv.models.diagnostics import HorizonQuestion
 from opendv.models.events import RunCheckpointRecord
 from opendv.models.json_hasher import sha256_jcs
 from opendv.models.modeling_decisions import ProjectModelingDecision
-from opendv.models.modeling_preferences import ModelingPreferences
+from opendv.models.modeling_preferences import ModelingPreferences, ProvingRowStorePort
 from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import CEGAR_POLICY_SPECS, CegarPolicy, HarnessBudget, ModelTier
 from opendv.models.project import EvolutionLockSpec, HorizonAssumptionSpec
@@ -104,6 +101,9 @@ async def run_v8_outer_loop(
     active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
     prior_v8_verdict: HorizonCriticVerdict | None = None,
     ontology: GraphAOntology | None = None,
+    proving_row_store: ProvingRowStorePort | None = None,
+    disabled_secondary_providers: set[str] | None = None,
+    telemetry: dict[str, Any] | None = None,
 ) -> HorizonOutcome:
     """Execute bounded V8 Horizon outer loop (<= 1 steer, <= 1 post-steer V8 pass)."""
     assumptions = list(horizon_assumptions)
@@ -117,9 +117,12 @@ async def run_v8_outer_loop(
         pre_steer_fallback_ref, pre_steer_fallback_draft_ir, pre_steer_fallback_certified_ir
     )
     acc_low = any(a.steward_decision == "ACCEPT" for a in assumptions)
-    acc_cap = any(
-        a.assumption_id in ("ha-hq-v8-steer-cap", "ha-hq-v8-regression")
-        and a.steward_decision == "ACCEPT"
+    acc_reg = any(
+        a.assumption_id == "ha-hq-v8-regression" and a.steward_decision == "ACCEPT"
+        for a in assumptions
+    )
+    acc_cap = acc_reg or any(
+        a.assumption_id == "ha-hq-v8-steer-cap" and a.steward_decision == "ACCEPT"
         for a in assumptions
     )
     cur_v7 = v7_verdict
@@ -165,11 +168,14 @@ async def run_v8_outer_loop(
         nonlocal vc, ta, ka, tok_src
         v, vr = await run_v8_horizon_critic(
             run_id=run_id, ir=bc, profiles=profiles, locks=locks,
-            horizon_assumptions=assumptions, policy=policy, budget=budget, harness=harness,
+            horizon_assumptions=assumptions, policy=policy,
+            budget=budget, harness=harness,
             secondary_critic_harness=secondary_critic_harness, ontology=eff_ontology,
             model_overrides=model_overrides, modeling_preferences=modeling_preferences,
             business_context_hints=business_context_hints, guide_markdown=guide_markdown,
             pack_loader=pack_loader, event_sink=event_sink,
+            disabled_secondary_providers=disabled_secondary_providers, telemetry=telemetry,
+            seq_ref=seq_ref,
         )
         vc += 1
         ta += vr.turns_used
@@ -193,9 +199,13 @@ async def run_v8_outer_loop(
             return _hold(v, v.bucket_b_questions, {"v8_classification": v.classification})
         if v.score >= 85 and not v.bucket_a_ops:
             return _out("PROCEED", v)
-        if not is_post and v.bucket_a_ops:
+        if not is_post and v.bucket_a_ops and not acc_reg:
             return None
-        if (is_post and (acc_cap or accept_best_requested)) or (not v.bucket_a_ops and acc_low):
+        if (
+            (is_post and (acc_cap or accept_best_requested))
+            or acc_reg
+            or (not v.bucket_a_ops and acc_low)
+        ):
             return _out("PROCEED", v)
         if is_post and v.bucket_a_ops:
             return _hold(v, [_q(
@@ -216,8 +226,19 @@ async def run_v8_outer_loop(
         on_live_state, phase="v8_horizon", attempt=attempt,
         turns_used=turns_used, tokens_used=tokens_used, seq_ref=seq_ref,
     )
-    if post_steer and acc_cap and prior_v8_verdict is not None:
-        return _out("PROCEED", prior_v8_verdict)
+    matched_prior = matching_v8_verdict(
+        prior_v8_verdict, sha256_jcs(bc.model_dump(mode="json"))
+    )
+    if (
+        matched_prior is not None
+        and not matched_prior.bucket_b_questions
+        and (
+            (post_steer and acc_cap)
+            or acc_reg
+            or (acc_low and not post_steer and not matched_prior.bucket_a_ops)
+        )
+    ):
+        return _out("PROCEED", matched_prior)
     v = await _call_v8()
     if early := _hold_if_needed(v, is_post=post_steer):
         return early
@@ -244,11 +265,12 @@ async def run_v8_outer_loop(
             prover=prover,
             active_decisions=active_modeling_decisions,
             apply_wave_delta=False,
+            proving_row_store=proving_row_store,
         )
-    except ValueError:
+    except ValueError as exc:
         return _hold(v, [_q(
             "hq-v8-regression", "Horizon auto-steer regressed symbolic gates",
-            "Bucket A steer had incomplete operator parameters; prior candidate retained.",
+            f"Bucket A steer had incomplete operator parameters ({exc}); prior candidate retained.",
             "accept_best", "Accept retained schema", "Retains prior passing candidate.",
         )], {"v8_regression_ratchet": True})
     bres = bver.bucket_result
@@ -273,7 +295,8 @@ async def run_v8_outer_loop(
         sd, sc, sr, new_v7, _v7_e, v7_t, v7_tok, v7_tsrc,
     ) = await evaluate_v7_and_v6b(
         run_id=run_id, draft_l1=sd, cert_ir=sc, report=sr, base_ctx=vctx,
-        profiles=profiles, ontology=vctx.ontology, policy=policy, budget=budget,
+        profiles=profiles, ontology=vctx.ontology, policy=policy,
+        budget=budget,
         harness=harness, secondary_critic_harness=secondary_critic_harness,
         turns_used_offset=turns_used + ta, tokens_used_offset=tokens_used + ka,
         v7_critic_tier=v7_critic_tier, model_overrides=model_overrides,
@@ -281,6 +304,8 @@ async def run_v8_outer_loop(
         business_context_hints=business_context_hints, guide_markdown=guide_markdown,
         pack_loader=pack_loader, horizon_assumptions=assumptions, prior_v8_verdict=v,
         event_sink=event_sink, active_modeling_decisions=active_modeling_decisions,
+        telemetry=telemetry, disabled_secondary_providers=disabled_secondary_providers,
+        seq_ref=seq_ref,
     )
     ta += v7_t
     ka += v7_tok
@@ -351,6 +376,8 @@ async def run_v8_step(ctx: Any, best: Any) -> HorizonOutcome:
         sanitize_text=req.sanitize_text, on_draft_preview=req.on_draft_preview,
         wave_number=ctx.wave_number, active_modeling_decisions=req.active_modeling_decisions,
         prior_v8_verdict=ctx.prior_v8_verdict, ontology=req.ontology,
+        proving_row_store=req.proving_row_store,
+        disabled_secondary_providers=ctx.disabled_secondary_providers, telemetry=ctx.telemetry,
     )
 
 

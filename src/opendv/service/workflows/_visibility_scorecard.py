@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Literal
 
 from opendv.modeling._interrupt_policy import attach_conflicting_decision_ids
+from opendv.models.conformance import ProofScopeEnum
 from opendv.models.diagnostics import IRProverReport, VerifierDiagnostic
 from opendv.models.modeling_preferences import ModelingPreferences
 from opendv.models.wire_dtos_visibility import (
@@ -33,6 +34,8 @@ _V1_V5_RULE_CATALOG: tuple[tuple[ScorecardGateId, str, str], ...] = (
     ("V1", "DV-STR-023", "Forward temporal_role & user_excluded fidelity"),
     ("V1", "DV-COL-001", "Source column uniqueness & type soundness"),
     ("V1", "DV-COL-002", "System metadata column integrity"),
+    ("V1", "DV-CONF-002", "Unmerged shared Enterprise Hub must use TIER_3_LOCAL_SCOPED"),
+    ("V1", "DV-CONF-003", "Cross-project raw Satellite mount forbidden; require vw_port_*"),
     ("V2", "DV-COL-003", "Hash key & BKCC determinism"),
     ("V2", "DV-COL-004", "Hash-diff recipe canonical ordering"),
     ("V2", "DV-COL-005", "BKCC collision scope policy compliance"),
@@ -52,6 +55,8 @@ _V1_V5_RULE_CATALOG: tuple[tuple[ScorecardGateId, str, str], ...] = (
     ("V5", "DV-EVO-006", "Sealed source column append-only guarantee"),
     ("V5", "DV-EVO-007", "Hash-diff backwards-compatibility check"),
     ("V5", "DV-EVO-008", "PIT/Bridge rebuild determinism"),
+    ("V5", "DV-CONF-001", "Enterprise Hub grain, BKCC, and hash recipe conformance"),
+    ("V5", "DV-CONF-004", "Mounted contract epoch monotonicity and port compatibility"),
 )
 
 _V6B_RULE_TITLES: tuple[str, ...] = (
@@ -67,6 +72,41 @@ _WAIVABLE_V1_RULES: frozenset[str] = frozenset(
 
 def _union_conflicts(diags: Sequence[VerifierDiagnostic]) -> list[str]:
     return sorted({did for d in diags for did in d.conflicting_decision_ids})
+
+
+def _compute_proof_scope_summary(
+    prover_rep: IRProverReport | None,
+) -> tuple[ProofScopeEnum, int, int, int, dict[str, int]]:
+    proved = carried = deferred = 0
+    counts: dict[str, int] = {}
+    has_deferred_z3 = False
+    if prover_rep is not None:
+        if prover_rep.cq_proof_statuses:
+            for st in prover_rep.cq_proof_statuses.values():
+                counts[st] = counts.get(st, 0) + 1
+                if st == "PASSED":
+                    proved += 1
+                elif st == "CARRIED_FORWARD_CLEAN":
+                    carried += 1
+                elif st == "DEFERRED_TO_ESTATE_SQL_PACK":
+                    deferred += 1
+        elif prover_rep.cq_proof_results:
+            for ok in prover_rep.cq_proof_results.values():
+                st_key = "PASSED" if ok else "FAILED"
+                counts[st_key] = counts.get(st_key, 0) + 1
+                if ok:
+                    proved += 1
+        has_deferred_z3 = any(
+            "deferred to step-7 estate sql pack" in d.message.lower()
+            for d in prover_rep.ast_violations
+        )
+    if deferred > 0 or has_deferred_z3:
+        scope: ProofScopeEnum = "ESTATE_WAREHOUSE_PUSHDOWN"
+    elif carried > 0:
+        scope = "DELTA_SUBGRAPH"
+    else:
+        scope = "FULL_LOCAL"
+    return scope, proved, carried, deferred, counts
 
 
 def get_vault_scorecard(
@@ -101,15 +141,18 @@ def get_vault_scorecard(
         report, ir, ontology=ctx.ontology, active_decisions=active_decisions
     )
     waiver_by_rule: dict[tuple[str, str], str] = {}
-    v1b_waiver_by_rule: dict[str, str] = {}
+    v1b_waiver_by_rule: dict[str, list[str]] = {}
     for w in [*ir.justifications, *ctx.persisted_waivers]:
         waiver_by_rule[(w.rule_id, w.entity_name)] = w.waiver_id
         waiver_by_rule.setdefault((w.rule_id, "*"), w.waiver_id)
-        if w.actor == "human" or w.reviewed_by_v7:
-            v1b_waiver_by_rule.setdefault(w.rule_id, w.waiver_id)
+        if (w.actor == "human" or w.reviewed_by_v7) and w.waiver_id not in (
+            wids := v1b_waiver_by_rule.setdefault(w.rule_id, [])
+        ):
+            wids.append(w.waiver_id)
     for ow in ctx.ontology_waivers:
         waiver_by_rule[(ow.rule_id, ow.concept_uri)] = ow.waiver_id
-        v1b_waiver_by_rule.setdefault(ow.rule_id, ow.waiver_id)
+        if ow.waiver_id not in (wids := v1b_waiver_by_rule.setdefault(ow.rule_id, [])):
+            wids.append(ow.waiver_id)
 
     diags_by_rule: dict[str, list[VerifierDiagnostic]] = {}
     for d in report.all_diagnostics:
@@ -141,7 +184,7 @@ def get_vault_scorecard(
                     conflicting_decision_ids=_union_conflicts(matched),
                 )
             )
-        elif is_waivable and (v1_wid := v1b_waiver_by_rule.get(r_id)):
+        elif is_waivable and (v1_wids := v1b_waiver_by_rule.get(r_id)):
             rows.append(
                 ScorecardCheckRow(
                     gate=g_id,
@@ -151,8 +194,8 @@ def get_vault_scorecard(
                     status="WAIVED",
                     source_layer="project_sqlite",
                     waivable=True,
-                    waiver_id=v1_wid,
-                    plain_reason=f"Waived for Wave {ir.wave_number} ({v1_wid}).",
+                    waiver_id=v1_wids[0],
+                    plain_reason=f"Waived for Wave {ir.wave_number} ({', '.join(v1_wids)}).",
                 )
             )
         else:
@@ -187,14 +230,18 @@ def get_vault_scorecard(
                 if wid
                 else ("WARNING" if first.severity in ("WARN", "ADVISORY") else "BLOCKER")
             )
-            reason = first.message
+            reason = f"{first.message} ({wid})." if wid else first.message
             refs = sorted({m.entity_name for m in matched})
             conflicts = _union_conflicts(matched)
         else:
             wid = waiver_by_rule.get((ap_id, "*"))
             row_st = "WAIVED" if wid else "PASS"
             sev = "INFO"
-            reason = f"No {ap_id} anti-pattern detected."
+            reason = (
+                f"Waived for Wave {ir.wave_number} ({wid})."
+                if wid
+                else f"No {ap_id} anti-pattern detected."
+            )
             refs = []
             conflicts = []
         rows.append(
@@ -327,6 +374,17 @@ def get_vault_scorecard(
         filtered.append(row)
 
     page_meta, sliced = build_page_meta(filtered, limit=eff_limit, offset=eff_offset, facets=facets)
+    proof_scope, proved_cq, carried_cq, deferred_cq, cq_counts = _compute_proof_scope_summary(
+        prover_rep
+    )
     return VaultScorecardResp(
-        freshness=freshness, page=page_meta, checks=sliced, summary_counts=summary_counts
+        freshness=freshness,
+        page=page_meta,
+        checks=sliced,
+        summary_counts=summary_counts,
+        proof_scope=proof_scope,
+        proved_cq_count=proved_cq,
+        carried_forward_cq_count=carried_cq,
+        deferred_estate_cq_count=deferred_cq,
+        cq_coverage_counts=cq_counts,
     )

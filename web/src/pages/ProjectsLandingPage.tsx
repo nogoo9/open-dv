@@ -95,13 +95,20 @@ export function ProjectsLandingPage() {
 		setBusy(true);
 		setProblem(null);
 		try {
-			await api.initProject({
+			const created = await api.initProject({
 				project_id: cleanId,
 				domain_namespace: cleanNs,
 				domain_mode: domainMode,
 				starter_pack_id: packId || undefined,
 				baseline_format: "yaml",
 			});
+			if (created?.project_id) {
+				useProjectStore.setState({
+					activeProject: created,
+					sources: [],
+					documentMaps: [],
+				});
+			}
 			await refreshList();
 			setCreateOpen(false);
 			setPid("");

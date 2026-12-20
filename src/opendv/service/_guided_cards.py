@@ -32,6 +32,11 @@ from opendv.models.wire_dtos_vault import (
     GuidedTableExplainerSpec,
     GuidedWaiverTargetSpec,
 )
+from opendv.service._guided_conformance import (
+    CONFORMANCE_FALLBACK_TEMPLATES,
+    build_conformance_diagnostic_card,
+    build_conformance_hold_card,
+)
 from opendv.service._guided_errors import (
     FALLBACK_TEMPLATES,
     FORBIDDEN_GUIDED_JARGON,
@@ -241,57 +246,19 @@ def build_entities_and_explainers(
     return entities, explainers
 
 
-def explain_entity_why_and_query_hint(
-    ir: CertifiedVaultIR, entity_name: str
-) -> tuple[str, str]:
-    """Return jargon-free (why_plain_english, query_hint_sql) for any Z0-Z4 entity."""
-    label = safe_entity_label(entity_name, fallback="this table")
-    _, explainers = build_entities_and_explainers(ir)
-    exp = explainers.get(entity_name)
-    if exp is not None:
-        why = f"{exp.business_purpose} {exp.history_protection}".strip()
-        zone_tbl = f"vault_core.{entity_name}"
-        if any(s.sat_name == entity_name and s.zone_id == "Z3" for s in ir.satellites):
-            zone_tbl = f"vault_bv.{entity_name}"
-        hint = f"SELECT * FROM {zone_tbl} LIMIT 50;"
-    elif any(b.table_name == entity_name for b in ir.bronze_tables):
-        why = (
-            f"Raw landed snapshot for '{label}' preserving the untouched source records "
-            "before cleaning or history tracking."
-        )
-        hint = f"SELECT * FROM vault_raw.{entity_name} LIMIT 50;"
-    elif any(r.ref_name == entity_name for r in ir.reference_tables):
-        why = (
-            f"Shared reference lookup codes for '{label}' "
-            "so labels stay consistent across sources."
-        )
-        hint = f"SELECT * FROM vault_raw.{entity_name} ORDER BY 1;"
-    elif any(s.view_name == entity_name for s in ir.staging_views):
-        why = f"Staging preparation view for '{label}' that standardizes source columns and keys."
-        hint = f"SELECT * FROM vault_stg.{entity_name} LIMIT 50;"
-    elif any(p.object_name == entity_name for p in ir.pit_bridges):
-        why = f"Point-in-time or bridge lookup helper for '{label}' enabling fast historical joins."
-        hint = f"SELECT * FROM vault_bv.{entity_name} LIMIT 50;"
-    elif any(m.view_name == entity_name for m in ir.information_marts):
-        why = (
-            f"Ready-to-query analytics view for '{label}' "
-            "joining core keys with descriptive history."
-        )
-        hint = f"SELECT * FROM vault_mart.{entity_name} LIMIT 50;"
-    else:
-        why = f"Structured warehouse table or view for '{label}'."
-        hint = f"SELECT * FROM {entity_name} LIMIT 50;"
-    if contains_forbidden_jargon(why):
-        why = f"Structured warehouse table or view for '{label}'."
-    return why, hint
-
-
 def build_clarification_card(
     q: ClarificationQuestion,
     *,
     source_step: Literal["step4", "step6_hold"],
 ) -> GuidedDecisionCard:
     """Project a Step 4 or Step 6 ClarificationQuestion into a GuidedDecisionCard."""
+    if q.risk_category == "conformance_pattern_family":
+        return build_conformance_hold_card(
+            q, source_step=source_step, safe_label_fn=safe_entity_label,
+            sanitize_fn=lambda t, fb: sanitize_with_inline_glosses(t, fallback=fb),
+            filter_rows_fn=lambda r, lim: filter_jargon_free_rows(r, limit=lim),
+            has_jargon_fn=contains_forbidden_jargon,
+        )
     t_key: TemplateKey = "step4_hold" if source_step == "step4" else "step6_hold"
     label = safe_entity_label(q.concept_name, fallback="this concept")
     title = sanitize_with_inline_glosses(
@@ -549,18 +516,24 @@ def build_v6b_card_and_target(
     return card, target
 
 
+def build_conformance_card(diag: VerifierDiagnostic) -> GuidedDecisionCard:
+    """Project a DV-CONF-001..004 diagnostic into a plain-English GuidedDecisionCard."""
+    return build_conformance_diagnostic_card(diag, safe_label_fn=safe_entity_label)
+
+
 __all__ = [
+    "CONFORMANCE_FALLBACK_TEMPLATES",
     "FALLBACK_TEMPLATES",
     "FORBIDDEN_GUIDED_JARGON",
     "GUIDED_MILESTONES",
     "TemplateKey",
     "build_clarification_card",
+    "build_conformance_card",
     "build_entities_and_explainers",
     "build_horizon_card",
     "build_v1_v6_conflict_card",
     "build_v6b_card_and_target",
     "contains_forbidden_jargon",
-    "explain_entity_why_and_query_hint",
     "safe_entity_label",
     "sanitize_or_fallback",
 ]

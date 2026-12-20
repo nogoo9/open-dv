@@ -390,8 +390,8 @@ async def test_validation_errors_return_400_and_remediation_on_422(tmp_path: Pat
             {"model_overrides": {"unknown-agent": "m"}},
             {"model_overrides": {"ship-vault": "   "}},
             {"cegar_policy": "strict", "v7_critic_tier": "STANDARD_WORKER"},
-            {"max_turns": 501},
-            {"timeout_seconds": 7201},
+            {"max_turns": 50_001},
+            {"timeout_seconds": 86_401},
             {"unknown_extra": 1},
         ]
         for payload in invalid_patches:

@@ -16,6 +16,10 @@ from opendv.models.vault_ir import ArrayType, DecimalType, MapType, PortableLogi
 from opendv.models.vault_ir_certified import CertifiedVaultIR, IRField
 from opendv.storage.dialects import assign_physical_aliases, lower_logical_type
 from opendv.storage.sql_compiler._business_sat_compiler import resolve_bv_sat_columns
+from opendv.storage.sql_compiler._federation_compiler import (
+    build_port_descriptor_files,
+    resolve_federation_context,
+)
 from opendv.storage.sql_compiler.ddl_builders import (
     ZONE_SCHEMAS,
     excluded_business_sat_names,
@@ -106,6 +110,12 @@ class IcebergEmitter:
         """Emit per-table vN.metadata.json and schema_ops/wave_N_update_schema.json."""
         aliases = assign_physical_aliases(ir, "iceberg", locks=locks)
         planned_hubs, excluded_links, excluded_sats = planned_exclusion_sets(ir)
+        fed = (
+            resolve_federation_context(ir)
+            if (ir.mounted_contracts or ir.logical_ports)
+            else None
+        )
+        non_owner_hubs = fed.non_owner_hubs if fed is not None else frozenset()
         wave = ir.wave_number
         files: dict[str, str] = {}
 
@@ -113,7 +123,7 @@ class IcebergEmitter:
         for b in ir.bronze_tables:
             entities.append((ZONE_SCHEMAS["Z0"], b.table_name, b.columns, []))
         for h in ir.hubs:
-            if h.hub_name not in planned_hubs:
+            if h.hub_name not in planned_hubs and h.hub_name not in non_owner_hubs:
                 hk = h.columns[0].name if h.columns else "hk"
                 entities.append((ZONE_SCHEMAS[h.zone_id], h.hub_name, h.columns, [hk]))
         for lk in ir.links:
@@ -230,6 +240,8 @@ class IcebergEmitter:
         files[f"schema_ops/wave_{wave}_update_schema.json"] = (
             json.dumps(ops_payload, indent=2, sort_keys=True) + "\n"
         )
+        if fed is not None:
+            files.update(build_port_descriptor_files(ir))
 
         manifest = TargetManifest(
             target_id="iceberg",
@@ -240,6 +252,11 @@ class IcebergEmitter:
             physical_aliases=aliases,
             eval_receipts=["EVAL-FMT-01"],
             generated_files=sorted([*files.keys(), "target_manifest.json"]),
+            stubbed_boundary_hub_count=len(non_owner_hubs),
+            mounted_contract_digests={
+                f"{mc.upstream_project_id}:{mc.entity_name}": mc.contract_sha256
+                for mc in ir.mounted_contracts
+            },
         )
         files["target_manifest.json"] = manifest.model_dump_json(indent=2) + "\n"
 
@@ -252,4 +269,44 @@ class IcebergEmitter:
         return IcebergBundle(files=files, manifest=manifest)
 
 
-__all__ = ["IcebergBundle", "IcebergEmitter"]
+def check_iceberg_type_ids(ftype: Any, seen_ids: set[int]) -> None:
+    """Validate Iceberg nested list/map/struct field IDs for uniqueness."""
+    if not isinstance(ftype, dict):
+        return
+    tname = ftype.get("type")
+    if tname == "list":
+        eid = int(ftype["element-id"])
+        if eid in seen_ids:
+            raise ValueError(f"Duplicate Iceberg list element-id={eid}")
+        seen_ids.add(eid)
+        check_iceberg_type_ids(ftype.get("element"), seen_ids)
+    elif tname == "map":
+        kid, vid = int(ftype["key-id"]), int(ftype["value-id"])
+        if kid in seen_ids or vid in seen_ids or kid == vid:
+            raise ValueError(f"Duplicate Iceberg map key/value id={kid}/{vid}")
+        seen_ids.update((kid, vid))
+        check_iceberg_type_ids(ftype.get("key"), seen_ids)
+        check_iceberg_type_ids(ftype.get("value"), seen_ids)
+    elif tname == "struct":
+        check_iceberg_fields_monotonic(ftype.get("fields", []), seen_ids, [0])
+
+
+def check_iceberg_fields_monotonic(
+    fields: list[dict[str, Any]], seen_ids: set[int], prev_top_id: list[int]
+) -> None:
+    """Validate strictly monotonic, unique Iceberg field IDs across struct columns."""
+    for f in fields:
+        fid = int(f["id"])
+        if fid <= prev_top_id[0] or fid in seen_ids:
+            raise ValueError(f"Non-monotonic or duplicate Iceberg field_id={fid}")
+        seen_ids.add(fid)
+        prev_top_id[0] = fid
+        check_iceberg_type_ids(f.get("type"), seen_ids)
+
+
+__all__ = [
+    "IcebergBundle",
+    "IcebergEmitter",
+    "check_iceberg_fields_monotonic",
+    "check_iceberg_type_ids",
+]

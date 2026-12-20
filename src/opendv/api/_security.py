@@ -28,7 +28,18 @@ from opendv.service.secrets import scoped_env_first
 MAX_REQUEST_BODY_BYTES: int = 262_144_000
 _LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
 _PROXY_FORWARDING_HEADERS: frozenset[str] = frozenset(
-    {"x-forwarded-for", "forwarded", "x-real-ip", "x-forwarded-host"}
+    {
+        "x-forwarded-for",
+        "forwarded",
+        "x-real-ip",
+        "x-forwarded-host",
+        "x-forwarded-proto",
+        "x-forwarded-port",
+        "via",
+        "cf-connecting-ip",
+        "true-client-ip",
+        "x-client-ip",
+    }
 )
 _IMPORT_PATH = "/api/v1/projects/import"
 _UPLOAD_RE = re.compile(r"^/api/v1/projects/[^/]+/(?:sources|stage1)/upload$")

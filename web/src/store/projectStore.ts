@@ -307,21 +307,27 @@ export const useProjectStore = create<ProjectStore>()((set, get) => {
 			const ac = new AbortController();
 			hydrateAc = ac;
 			const gen = ++hydrateGen;
-			set((s) => ({
-				...createHydrateRunReset(),
-				...VISIBILITY_RESET_PATCH,
-				lastProblem: null,
-				hiddenProposalIds: [],
-				failedVerifyWaveId: null,
-				vaultIr: null,
-				vaultStatus: null,
-				latestFreshness: null,
-				glossaryState: null,
-				ontologyBundle: null,
-				missingSecretRefs: opts.preserveMissingSecretRefs
-					? s.missingSecretRefs
-					: [],
-			}));
+			set((s) => {
+				const projectChanged = s.activeProject?.project_id !== pid;
+				return {
+					...createHydrateRunReset(),
+					...VISIBILITY_RESET_PATCH,
+					...(projectChanged
+						? { activeProject: null, sources: [], documentMaps: [] }
+						: {}),
+					lastProblem: null,
+					hiddenProposalIds: [],
+					failedVerifyWaveId: null,
+					vaultIr: null,
+					vaultStatus: null,
+					latestFreshness: null,
+					glossaryState: null,
+					ontologyBundle: null,
+					missingSecretRefs: opts.preserveMissingSecretRefs
+						? s.missingSecretRefs
+						: [],
+				};
+			});
 			try {
 				const [proj, srcs, docs, runList, statusResp, glossaryResp] =
 					await Promise.all([

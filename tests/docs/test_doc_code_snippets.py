@@ -43,9 +43,18 @@ ACTIVE_SNIPPET_DOCS = [
     REPO_ROOT / ".agents" / "skills" / "open-dv-workflow" / "references" / "ui_and_dual_cli_playbook.md",
     REPO_ROOT / ".agents" / "skills" / "opendv-copilot" / "SKILL.md",
     REPO_ROOT / ".agents" / "skills" / "opendv-copilot" / "references" / "steward-holds-and-peeks.md",
+    REPO_ROOT
+    / ".agents"
+    / "skills"
+    / "opendv-copilot"
+    / "references"
+    / "result-presentation-templates.md",
     REPO_ROOT / ".agents" / "skills" / "opendv-grounding" / "SKILL.md",
     REPO_ROOT / ".agents" / "skills" / "opendv-modeling" / "SKILL.md",
     REPO_ROOT / ".agents" / "skills" / "opendv-parsing" / "SKILL.md",
+    REPO_ROOT / ".agents" / "skills" / "opendv-constraints" / "SKILL.md",
+    REPO_ROOT / ".agents" / "skills" / "opendv-scoring" / "SKILL.md",
+    REPO_ROOT / ".agents" / "skills" / "opendv-conformance" / "SKILL.md",
     REPO_ROOT / "docs" / "components" / "grounding" / "user-guide.md",
     REPO_ROOT / "docs" / "components" / "grounding" / "contributor-guide.md",
     REPO_ROOT / "docs" / "components" / "modeling" / "user-guide.md",
@@ -138,6 +147,11 @@ def _parse_opendv_line(
         # Parent group help invocation (e.g. `opendv source --help`)
         assert any(k[: len(path_tuple)] == path_tuple for k in cmd_flags), (
             f"{source_label}: unknown opendv command '{' '.join(path_tuple)}' in '{line}'"
+        )
+        trailing = tokens[idx:]
+        assert trailing in ([], ["--help"], ["-h"]), (
+            f"{source_label}: invalid subcommand or flag on parent group "
+            f"'opendv {' '.join(path_tuple)}': {trailing} in '{line}'"
         )
         return True
 

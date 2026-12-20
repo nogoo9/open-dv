@@ -67,9 +67,11 @@ from opendv.sources.profiler import (
 )
 from opendv.sources.proving_cache import (
     SAFE_SOURCE_ID_RE,
+    LocalProvingRowStore,
     build_proving_cache_file,
     compute_proving_table_fingerprint,
     is_cached_table_valid,
+    proving_table_sample_relpath,
     validate_source_id_slug,
 )
 from opendv.sources.starter_packs import (
@@ -93,6 +95,7 @@ __all__ = [
     "UPLOAD_EXT_TO_KIND",
     "DocumentFormat",
     "FiboReferenceOntologyLoader",
+    "LocalProvingRowStore",
     "ProfileWithMetadataResult",
     "ReferenceOntologyCorruptError",
     "SubclassClosureMatch",
@@ -136,6 +139,7 @@ __all__ = [
     "profile_source",
     "profile_source_with_metadata",
     "profile_source_with_samples",
+    "proving_table_sample_relpath",
     "redact_pii_value_frequencies",
     "resolve_subclass_closure",
     "tokenize_pii_scalar",

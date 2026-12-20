@@ -181,8 +181,8 @@ def test_uat_v25_agt_01_pack_loader_and_trusted_workspace_overrides(tmp_path: Pa
 def test_uat_v25_agt_02_model_tier_matrix_and_zero_legacy_remap() -> None:
     """UAT-V25-AGT-02: Native (provider, ModelTier) defaults, env overrides, strict V7 lock."""
     expected_defaults = {
-        ("agy", "FRONTIER_CRITIC"): "Gemini 4 Neon (High)",
-        ("agy", "STANDARD_WORKER"): "Gemini 4 Carbon (Medium)",
+        ("agy", "FRONTIER_CRITIC"): "gemini-4-neon-high",
+        ("agy", "STANDARD_WORKER"): "gemini-4-carbon-medium",
         ("gemini", "FRONTIER_CRITIC"): "gemini-2.5-pro",
         ("gemini", "STANDARD_WORKER"): "gemini-2.5-flash",
         ("claude-cli", "FRONTIER_CRITIC"): "claude-opus-4-6",
@@ -229,7 +229,7 @@ def test_uat_v25_agt_02_model_tier_matrix_and_zero_legacy_remap() -> None:
         env={},
     )
     assert v8_locked.tier == "FRONTIER_CRITIC"
-    assert v8_locked.model_id == "Gemini 4 Neon (High)"
+    assert v8_locked.model_id == "gemini-4-neon-high"
 
     brief_tier = resolve_model_for_agent(
         "agy",
@@ -239,7 +239,7 @@ def test_uat_v25_agt_02_model_tier_matrix_and_zero_legacy_remap() -> None:
         env={},
     )
     assert brief_tier.tier == "STANDARD_WORKER"
-    assert brief_tier.model_id == "Gemini 4 Carbon (Medium)"
+    assert brief_tier.model_id == "gemini-4-carbon-medium"
     assert HarnessBudget(max_turns=1, max_tokens=24_000, timeout_seconds=90) == PRESEAL_BRIEF_BUDGET
     assert resolve_budget_for_pack("dv-preseal-brief") == PRESEAL_BRIEF_BUDGET
     assert resolve_budget_for_pack("ontology-first-mate") == STEP4_DEFAULT_BUDGET

@@ -898,6 +898,8 @@ def test_v1b_dto_defaults_backward_compat_and_golden_bundle_jcs_invariance() -> 
     assert cert_merged.links[0].relationship_uri == "urn:test:rel:acct_cust"
 
     # Golden bundle JCS digest & zero V1b false-positive check
+    from tests.helpers.archive_builder import hydrate_bundle_artifact_payloads
+
     assert GOLDEN_BUNDLE_PATH.is_file()
     active_ont: GraphAOntology | None = None
     active_ir: CertifiedVaultIR | None = None
@@ -906,7 +908,7 @@ def test_v1b_dto_defaults_backward_compat_and_golden_bundle_jcs_invariance() -> 
             ("artifacts/ontology.json", GraphAOntology),
             ("artifacts/vault_ir.json", CertifiedVaultIR),
         ):
-            envelopes = json.loads(zf.read(entry_name))
+            envelopes = hydrate_bundle_artifact_payloads(zf, entry_name)
             for env in envelopes:
                 raw_payload = env["payload"]
                 assert sha256_jcs(raw_payload) == env["content_sha256"]
@@ -918,7 +920,7 @@ def test_v1b_dto_defaults_backward_compat_and_golden_bundle_jcs_invariance() -> 
                         active_ir = parsed
         profs = [
             SourceProfile.model_validate(e["payload"])
-            for e in json.loads(zf.read("artifacts/source_profiles.json"))
+            for e in hydrate_bundle_artifact_payloads(zf, "artifacts/source_profiles.json")
             if e.get("is_active")
         ]
 

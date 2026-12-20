@@ -1,17 +1,20 @@
 # Open-DV Scoring Component (`src/opendv/scoring/`)
 
-The **Scoring Component** (`src/opendv/scoring/`, Layer 2) evaluates 6-pillar Data Vault 2.0 Model Quality Scores (`structural_purity`, `evolution`, `auditability`, `volatility_privacy`, `temporal_query`, `verification`), input coverage ratios, Blocker score caps, waiver governance, and Bucket-A patch plan simulations (`src/opendv/modeling/patch_simulator.py`).
+The **Scoring Component** (`src/opendv/scoring/`, Layer 2) evaluates 6-pillar Data Vault 2.0 Model Quality Scores (`structural_purity`, `evolution`, `auditability`, `volatility_privacy`, `temporal_query`, `verification`), input coverage ratios, Blocker score caps, and waiver governance. Bucket-A patch plan simulations live in Layer 3 (`src/opendv/modeling/patch_simulator.py`), and managed/stateless Pre-Seal Executive Briefs (`opendv score brief`, `POST /api/v1/projects/{id}/vault/score/brief`, MCP `vault_brief`, `dv-preseal-brief`) are orchestrated in Layer 4 (`src/opendv/service/_pre_seal_brief.py`, cached in `runtime.sqlite`).
 
 ## System & Component Architecture
 
 ```mermaid
 flowchart LR
-    CLI["CLI / MCP / Layer 4"] --> ENGINE["src/opendv/scoring/engine.py<br/>evaluate_model_score()"]
+    CLI["Layer 5: CLI / MCP"] --> L4["Layer 4: VaultAnalysisService"]
+    L4 --> ENGINE["src/opendv/scoring/engine.py<br/>evaluate_model_score() / get_score_spec()"]
+    L4 --> BRIEF["src/opendv/service/_pre_seal_brief.py<br/>Pre-Seal Brief (dv-preseal-brief)"]
     ENGINE --> PILLARS["src/opendv/scoring/pillars.py<br/>Pillars 1-5 (Role-Scoped)"]
     PILLARS --> ROLES["src/opendv/scoring/_role_maps.py<br/>DvEntityRole Ownership"]
     ENGINE --> VERIF["src/opendv/scoring/verification_pillar.py<br/>Pillar 6 (Vault-Level)"]
     ENGINE --> CALIB["src/opendv/scoring/calibration.py & remediation.py<br/>Governance & Clustering"]
-    CLI --> SIM["src/opendv/modeling/patch_simulator.py<br/>simulate_patch_plan()"]
+    L4 --> SIM["Layer 3: modeling/patch_simulator.py<br/>simulate_patch_plan()"]
+    SIM --> ENGINE
 ```
 
 - **Zero Cross-Engine Double Counting:** Deduplicates diagnostics by `(pillar, entity_name, defect_family)` keeping `max(penalty)`.

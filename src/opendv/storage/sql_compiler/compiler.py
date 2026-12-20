@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from opendv.models.conformance import EnterpriseCrosswalkContractSpec
 from opendv.models.project import EvolutionLockSpec, TargetManifest
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.storage.dialects import (
@@ -17,11 +18,17 @@ from opendv.storage.dialects import (
     assign_physical_aliases,
     get_dialect_profile,
 )
+from opendv.storage.sql_compiler._federation_compiler import (
+    build_port_descriptor_files,
+    feeder_relpath,
+    resolve_federation_context,
+)
+from opendv.storage.sql_compiler._federation_dml import build_duckdb_mounted_stubs_sql
 from opendv.storage.sql_compiler.ddl_builders import (
     compile_full_ddl,
     resolve_staging_hd_col_map,
 )
-from opendv.storage.sql_compiler.dml_builders import compile_full_dml
+from opendv.storage.sql_compiler.dml_builders import build_hub_load_dml, compile_full_dml
 from opendv.storage.sql_compiler.wave_migrator import WaveMigrator
 
 
@@ -77,19 +84,37 @@ class SqlGlotVaultCompiler:
         output_dir: Path | None = None,
         verification_tier_override: str | None = None,
         certification_status: str = "CERTIFIED",
+        crosswalk_contracts: Sequence[EnterpriseCrosswalkContractSpec] = (),
+        core_schema_override: str | None = None,
+        include_estate_tests: bool = False,
+        high_water_mark: str = "1970-01-01T00:00:00Z",
+        prefix_len: int = 8,
     ) -> CompiledSqlBundle:
         """Compile CertifiedVaultIR into verified DDL, DML, migration SQL, and TargetManifest."""
         aliases = assign_physical_aliases(ir, self.target_id, locks=locks)
         hd_col_map = resolve_staging_hd_col_map(ir, max_ident_bytes=self.profile.max_ident_bytes)
+        fed = (
+            resolve_federation_context(ir, core_schema_override=core_schema_override)
+            if (ir.mounted_contracts or ir.logical_ports)
+            else None
+        )
 
-        ddl_stmts = compile_full_ddl(ir, self.profile, aliases, hd_col_map)
-        dml_stmts = compile_full_dml(ir, self.profile, aliases, hd_col_map)
+        ddl_stmts = compile_full_ddl(
+            ir, self.profile, aliases, hd_col_map,
+            locks=locks, core_schema_override=core_schema_override,
+        )
+        dml_stmts = compile_full_dml(
+            ir, self.profile, aliases, hd_col_map,
+            crosswalk_contracts=crosswalk_contracts,
+            core_schema_override=core_schema_override,
+        )
         mig_stmts = self.migrator.compile_migration(
             prior_ir,
             ir,
             self.target_id,
             locks=locks,
             aliases=aliases,
+            core_schema_override=core_schema_override,
         )
 
         ddl_sql = _join_sql(ddl_stmts)
@@ -109,6 +134,35 @@ class SqlGlotVaultCompiler:
             f"dml/load_w{wave}.sql": dml_sql,
             f"migrations/V{wave:03d}_migrate.sql": synapse_note + mig_sql,
         }
+        if fed is not None:
+            for h in ir.hubs:
+                if h.hub_name in fed.feeder_hubs and not h.is_planned_concept:
+                    f_stmts = build_hub_load_dml(
+                        h, ir, self.profile, aliases,
+                        target_schema_override=fed.hub_schemas[h.hub_name],
+                    )
+                    if f_stmts:
+                        files[feeder_relpath(h.hub_name, ir.project_id)] = _join_sql(f_stmts)
+            files.update(build_port_descriptor_files(ir))
+            # Local stub DDL/views are emitted strictly for duckdb_local proving only.
+            if self.target_id == "duckdb_local":
+                stubs_sql = build_duckdb_mounted_stubs_sql(
+                    ir, self.profile, aliases, core_schema_override=core_schema_override
+                )
+                if stubs_sql:
+                    files["00_mounted_stubs_local_only.sql"] = stubs_sql
+
+        estate_sha: str | None = None
+        if include_estate_tests:
+            from opendv.storage.emitters._estate_verify_sql import emit_estate_verification_pack
+
+            pack = emit_estate_verification_pack(
+                ir, self.target_id, aliases=aliases, locks=locks,
+                high_water_mark=high_water_mark, prefix_len=prefix_len,
+                core_schema_override=core_schema_override,
+            )
+            files["verification/estate_verification_pack.sql"] = pack.sql
+            estate_sha = pack.sha256
 
         tier = verification_tier_override or self.profile.verification_tier
         cert_stat = "CERTIFIED_FAST" if certification_status == "CERTIFIED_FAST" else "CERTIFIED"
@@ -121,6 +175,12 @@ class SqlGlotVaultCompiler:
             physical_aliases=aliases,
             eval_receipts=["EVAL-AST-01", "EVAL-AST-02", "EVAL-AST-03"],
             generated_files=sorted([*files.keys(), "target_manifest.json"]),
+            stubbed_boundary_hub_count=len(fed.non_owner_hubs) if fed is not None else 0,
+            estate_sql_pack_sha256=estate_sha,
+            mounted_contract_digests={
+                f"{mc.upstream_project_id}:{mc.entity_name}": mc.contract_sha256
+                for mc in ir.mounted_contracts
+            },
         )
         files["target_manifest.json"] = manifest.model_dump_json(indent=2) + "\n"
 

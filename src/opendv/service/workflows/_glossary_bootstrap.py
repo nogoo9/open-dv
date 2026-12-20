@@ -30,6 +30,7 @@ from opendv.models.grounding_ext import (
 )
 from opendv.models.grounding_packets import (
     BootstrapDraftOutput,
+    GlossaryBootstrapPacket,
     GlossaryBootstrapPacketBundle,
 )
 from opendv.models.json_hasher import sha256_jcs
@@ -71,6 +72,52 @@ from opendv.service.workflows._glossary_packets import build_bootstrap_packets
 from opendv.service.workflows._run_adapters import append_audit_log
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _match_term_evidence_tables(
+    tid: str,
+    spec: GlossaryTermSpec,
+    shard: GlossaryBootstrapPacket,
+    fallback_tables: list[str],
+) -> list[str]:
+    """Match a glossary term to the specific shard tables supported by its tokens/aliases."""
+    tokens: set[str] = {tid.strip().lower()}
+    if spec.domain_entity:
+        tokens.add(spec.domain_entity.strip().lower())
+    if spec.target_entity:
+        tokens.add(spec.target_entity.strip().lower())
+    for alias in spec.aliases:
+        norm = alias.strip().lower()
+        if not norm:
+            continue
+        tokens.add(norm)
+        if "." in norm:
+            tbl_part, col_part = norm.rsplit(".", 1)
+            if tbl_part:
+                tokens.add(tbl_part)
+            if col_part:
+                tokens.add(col_part)
+
+    matched: list[str] = []
+    for col in shard.deduplicated_signatures:
+        tbl_low = col.table_name.strip().lower()
+        if tbl_low in tokens or col.table_id.strip().lower() in tokens:
+            matched.append(col.table_id)
+            continue
+        for cn in col.sample_col_names:
+            cn_low = cn.strip().lower()
+            if cn_low in tokens or f"{tbl_low}.{cn_low}" in tokens:
+                matched.append(col.table_id)
+                break
+    for s in shard.table_summaries:
+        tid_val = s.get("table_id", "")
+        if not tid_val:
+            continue
+        tname_low = s.get("table_name", "").strip().lower()
+        if tid_val.strip().lower() in tokens or (tname_low and tname_low in tokens):
+            matched.append(tid_val)
+    deduped = list(dict.fromkeys(matched))
+    return deduped if deduped else list(fallback_tables)
 
 
 def _validate_shard_terms(
@@ -310,8 +357,9 @@ async def bootstrap_glossary_phase_a(
         assert shard_terms is not None
         accumulated_terms.update(shard_terms)
         shard_tables = [s["table_id"] for s in shard.table_summaries if "table_id" in s]
-        for tid in shard_terms:
-            term_evidence[tid] = list(dict.fromkeys([*term_evidence.get(tid, []), *shard_tables]))
+        for tid, spec in shard_terms.items():
+            ev_tables = _match_term_evidence_tables(tid, spec, shard, shard_tables)
+            term_evidence[tid] = list(dict.fromkeys([*term_evidence.get(tid, []), *ev_tables]))
         completed_shards.append(shard.shard_id)
         emit_discovery_progress(
             sink,

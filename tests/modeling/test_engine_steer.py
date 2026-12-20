@@ -68,6 +68,7 @@ from tests.helpers import (
     InMemoryControlSignalReader,
     InMemoryRunCheckpointStore,
     InMemoryRunEventSink,
+    extract_prompt_json,
     MockFaultSpec,
     MockTurnScript,
     ModelingMockHarness as _ModelingMockHarness,
@@ -387,7 +388,7 @@ async def test_model_vault_12trap_end_to_end_remediation_and_certification() -> 
 
     ship_reqs = [r for r in harness.requests if r.agent_id == "ship-vault"]
     assert len(ship_reqs) == 2
-    att2_prompt = json.loads(ship_reqs[1].prompt)
+    att2_prompt = extract_prompt_json(ship_reqs[1].prompt)
     assert att2_prompt["remediation_hints"]
 
 
@@ -458,7 +459,7 @@ async def test_clarify_mode_ask_on_ambiguity_vs_auto() -> None:
     assert resumed_res.next_action == "READY_FOR_DOWNSTREAM"
     ship_reqs = [r for r in hold_harness.requests if r.agent_id == "ship-vault"]
     assert len(ship_reqs) == 1
-    assert json.loads(ship_reqs[0].prompt)["hold_answers"] == answers
+    assert extract_prompt_json(ship_reqs[0].prompt)["hold_answers"] == answers
 
     auto_harness = _ModelingMockHarness(
         DeterministicMockHarness(
@@ -611,7 +612,7 @@ async def test_s606_steer_and_revert_contracts() -> None:
     assert steer_ok.telemetry["reverted"] is False
     ship_steer_reqs = [r for r in h_steer_ok.requests if r.agent_id == "ship-vault"]
     assert len(ship_steer_reqs) == 1  # skip_synthesis=False and seen_digests reset
-    steer_payload = json.loads(ship_steer_reqs[0].prompt)
+    steer_payload = extract_prompt_json(ship_steer_reqs[0].prompt)
     assert steer_payload["horizon_assumptions"][0]["steward_decision"] == "STEER"
     assert steer_payload["prior_draft_summary"]["hubs"]
     assert steer_payload["prior_v8_verdict"]["score"] == 77

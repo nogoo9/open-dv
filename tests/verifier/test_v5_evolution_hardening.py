@@ -1390,10 +1390,12 @@ def test_f_alg_a9a_rejects_incompatible_type_rename_and_isolates_table_types(
 
 def test_g_legacy_v2_evolution_lock_json_and_golden_bundle_jcs_hydration_parity() -> None:
     """(g) Legacy 8-field EvolutionLockSpec JSON & golden am_core_bundle.core.opendv.zip hydrate cleanly."""
+    from tests.helpers.archive_builder import hydrate_bundle_artifact_payloads
+
     assert GOLDEN_AM_BUNDLE.is_file(), f"Missing golden v2 bundle: {GOLDEN_AM_BUNDLE}"
     with zipfile.ZipFile(GOLDEN_AM_BUNDLE, "r") as zf:
-        lock_envelopes = json.loads(zf.read("artifacts/evolution_locks.json").decode("utf-8"))
-        ir_envelopes = json.loads(zf.read("artifacts/vault_ir.json").decode("utf-8"))
+        lock_envelopes = hydrate_bundle_artifact_payloads(zf, "artifacts/evolution_locks.json")
+        ir_envelopes = hydrate_bundle_artifact_payloads(zf, "artifacts/vault_ir.json")
 
     assert len(lock_envelopes) >= 1
     lock_env = lock_envelopes[0]
@@ -1401,8 +1403,20 @@ def test_g_legacy_v2_evolution_lock_json_and_golden_bundle_jcs_hydration_parity(
     # JCS digest of the legacy 8-key payload matches the signed envelope sha256
     assert sha256_jcs(raw_lock_payload) == lock_env["content_sha256"]
 
-    # Hydrating into extended EvolutionLockSpec succeeds with {} defaults on all 4 new fields
-    legacy_lock = EvolutionLockSpec.model_validate(raw_lock_payload)
+    # Hydrating the full golden lock AND a stripped legacy 8-field JSON payload both succeed
+    golden_lock = EvolutionLockSpec.model_validate(raw_lock_payload)
+    legacy_payload = {
+        k: v
+        for k, v in raw_lock_payload.items()
+        if k
+        not in {
+            "locked_hub_specs",
+            "locked_link_specs",
+            "locked_sat_specs",
+            "locked_source_column_types",
+        }
+    }
+    legacy_lock = EvolutionLockSpec.model_validate(legacy_payload)
     assert legacy_lock.wave_number == 1
     assert legacy_lock.locked_hub_bks["hub_issuer"] == ["cik"]
     assert legacy_lock.locked_links["lnk_holding_filer"] == ["hub_filer", "hub_holding"]
@@ -1412,6 +1426,7 @@ def test_g_legacy_v2_evolution_lock_json_and_golden_bundle_jcs_hydration_parity(
     assert legacy_lock.locked_source_column_types == {}
 
     golden_ir = CertifiedVaultIR.model_validate(ir_envelopes[0]["payload"])
+    assert verify_v5_evolution(golden_ir, locks=golden_lock, prior_ir=None) == []
     assert verify_v5_evolution(golden_ir, locks=legacy_lock, prior_ir=None) == []
 
     # Legacy fallback still enforces DV-EVO-002, DV-EVO-003, and DV-EVO-004 when locked_*_specs == {}

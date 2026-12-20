@@ -49,6 +49,7 @@ from tests.api._api_test_helpers import (
     wait_run_via_sse,
 )
 from tests.fixtures.scale_200 import build_scale_200_sqlite
+from tests.helpers import extract_prompt_json
 from tests.helpers.archive_builder import ArchiveFixtureBuilder
 from tests.helpers.fake_external_mcp import LoopbackFakeExternalMcpServer
 from tests.helpers.mock_harness import DeterministicMockHarness, MockTurnScript
@@ -859,10 +860,10 @@ async def test_uat_v26_api_05_step4_step6_202_runs_logs_pause_and_sse_replay(
 async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
     tmp_path: Path,
 ) -> None:
-    # Verify OpenAPI schema exposes exactly 111 operations and expected schemas
+    # Verify OpenAPI schema exposes exactly 125 operations and expected schemas
     schema = _cached_openapi_schema()
     op_count = sum(len(methods) for methods in schema["paths"].values())
-    assert op_count == 111
+    assert op_count == 125
     for comp in (
         "OntologyAccountabilityPreviewReq",
         "ProjectImportPathReq",
@@ -1087,7 +1088,7 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
                 _walk_routes(list(route.routes), f"{prefix}{sub_prefix}")
 
     _walk_routes(list(app.routes))
-    assert len(expected_ops) == 111
+    assert len(expected_ops) == 125
     called_ops: set[tuple[str, str]] = set()
 
     def _mark(method: str, path_tmpl: str) -> None:
@@ -1871,6 +1872,38 @@ async def test_uat_v26_api_06_all_70_routes_scale_200_and_public_am_w001_w002(
             assert r_ocr_bad.status_code in (404, 422)
             _mark("POST", "/api/v1/projects/{project_id}/stage1/ocr")
 
+            # --- Group 12: Enterprise Conformance, Mounts, Explain-Scope & Estate Tests (14 routes) ---
+            conf_reg = str(ws / "conf_registry")
+            missing_contract = str(ws / "missing_contract.json")
+            assert (await client.post("/api/v1/conformance/registry/init", json={"registry_path": conf_reg})).status_code == 200
+            _mark("POST", "/api/v1/conformance/registry/init")
+            assert (await client.get("/api/v1/conformance/registry/status", params={"registry_path": conf_reg})).status_code == 200
+            _mark("GET", "/api/v1/conformance/registry/status")
+            assert (await client.get("/api/v1/conformance/registry/list", params={"registry_path": conf_reg})).status_code == 200
+            _mark("GET", "/api/v1/conformance/registry/list")
+            assert (await client.post("/api/v1/conformance/registry/verify", json={"registry_path": conf_reg})).status_code == 200
+            _mark("POST", "/api/v1/conformance/registry/verify")
+            assert (await client.post("/api/v1/conformance/registry/propose", json={"registry_path": conf_reg, "project_id": "am-e2e"})).status_code in (200, 400, 422)
+            _mark("POST", "/api/v1/conformance/registry/propose")
+            assert (await client.post("/api/v1/conformance/registry/publish", json={"registry_path": conf_reg, "contract_file": missing_contract})).status_code in (400, 404, 422)
+            _mark("POST", "/api/v1/conformance/registry/publish")
+            assert (await client.post("/api/v1/conformance/registry/diff", json={"registry_path": conf_reg, "contract_file": missing_contract})).status_code in (400, 404, 422)
+            _mark("POST", "/api/v1/conformance/registry/diff")
+            assert (await client.post("/api/v1/projects/am-e2e/conformance/snapshot", json={"registry_path": conf_reg})).status_code == 200
+            _mark("POST", "/api/v1/projects/{project_id}/conformance/snapshot")
+            assert (await client.get("/api/v1/projects/am-e2e/mounts")).status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/mounts")
+            assert (await client.post("/api/v1/projects/am-e2e/mounts/add", json={"contract_file": missing_contract, "mount_role": "EXTERNAL_READ_ONLY"})).status_code in (400, 404, 422)
+            _mark("POST", "/api/v1/projects/{project_id}/mounts/add")
+            assert (await client.post("/api/v1/projects/am-e2e/mounts/upgrade", json={"registry_path": conf_reg})).status_code in (200, 404)
+            _mark("POST", "/api/v1/projects/{project_id}/mounts/upgrade")
+            assert (await client.get("/api/v1/projects/am-e2e/mounts/diff", params={"registry_path": conf_reg})).status_code == 200
+            _mark("GET", "/api/v1/projects/{project_id}/mounts/diff")
+            assert (await client.post("/api/v1/projects/am-e2e/vault/explain-scope", json={"registry_path": conf_reg})).status_code == 200
+            _mark("POST", "/api/v1/projects/{project_id}/vault/explain-scope")
+            assert (await client.post("/api/v1/projects/am-e2e/storage/estate-tests", json={"target_id": "duckdb_local"})).status_code in (200, 400, 404)
+            _mark("POST", "/api/v1/projects/{project_id}/storage/estate-tests")
+
             # Verify zero secret leakage across endpoints
             assert secret_val not in json.dumps((await client.get("/api/v1/settings")).json())
             assert secret_val not in json.dumps((await client.get("/api/v1/projects/am-e2e/sources")).json())
@@ -2392,7 +2425,7 @@ async def test_remediation_s6_05_s6_06_resume_payload_and_step4_isolation(tmp_pa
 
     async def _sync_on_turn(request: Any) -> None:
         if request.agent_id == "ship-vault":
-            prompt_data = json.loads(request.prompt)
+            prompt_data = extract_prompt_json(request.prompt)
             observed_ship.append(
                 (
                     request.attempt,
@@ -3013,7 +3046,7 @@ async def test_r4_certified_fast_in_place_horizon_upgrade_wave1_and_wave2(
     state: dict[str, Any] = {"wave": 1, "v8_score": 93}
 
     def _sel(req: Any) -> MockTurnScript:
-        pid = str(json.loads(req.prompt)["project_id"]) if req.agent_id == "ship-vault" else "p-fast-1"
+        pid = str(extract_prompt_json(req.prompt)["project_id"]) if req.agent_id == "ship-vault" else "p-fast-1"
         if req.agent_id == "ship-vault":
             profs = load_project_profiles(svc, pid)
             if state["wave"] == 1:

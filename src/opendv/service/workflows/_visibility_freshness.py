@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
-from opendv.models.errors import ErrorCode, OpenDVError
+from pydantic import BaseModel
+
+from opendv.models.errors import PAYLOAD_INLINE_LIMIT_EXCEEDED, ErrorCode, OpenDVError
 from opendv.models.json_hasher import sha256_jcs
 from opendv.models.project_spi import ArtifactEnvelope, ArtifactKind, WaveRecord
 from opendv.models.wire_dtos_visibility import (
@@ -44,6 +46,35 @@ def prepare_vault_read_context(
     eff_wave_id = target_wave.wave_id if target_wave else wave_id
     freshness = compute_freshness_envelope(project_service, clean_pid, wave_id=eff_wave_id)
     return clean_pid, eff_limit, eff_offset, target_wave, ir_env, freshness
+
+
+DEFAULT_MAX_INLINE_BYTES = 262_144
+MIN_INLINE_BYTES_LOWER = 1024
+MAX_INLINE_BYTES_UPPER = 16_777_204
+
+
+def enforce_max_inline_bytes(model: BaseModel, max_inline_bytes: int | None) -> None:
+    """Enforce inline JSON payload limit, raising 413 ARCHIVE_SIZE_LIMIT_EXCEEDED if exceeded."""
+    if max_inline_bytes is None:
+        return
+    if max_inline_bytes < MIN_INLINE_BYTES_LOWER or max_inline_bytes > MAX_INLINE_BYTES_UPPER:
+        raise OpenDVError(
+            f"Invalid max_inline_bytes={max_inline_bytes} "
+            f"(expected {MIN_INLINE_BYTES_LOWER}..{MAX_INLINE_BYTES_UPPER}).",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    payload_bytes = len(model.model_dump_json().encode("utf-8"))
+    if payload_bytes > max_inline_bytes:
+        raise OpenDVError(
+            f"Inline JSON response ({payload_bytes} bytes) exceeds "
+            f"max_inline_bytes={max_inline_bytes}.",
+            error_code=ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED,
+            context={
+                "reason": PAYLOAD_INLINE_LIMIT_EXCEEDED,
+                "payload_bytes": payload_bytes,
+                "max_inline_bytes": max_inline_bytes,
+            },
+        )
 
 
 def validate_page_bounds(limit: int, offset: int) -> tuple[int, int]:

@@ -348,8 +348,8 @@ def test_mcp_profile_capability_matrix_and_denial(
             prob_cross = _parse_tool_exc(denied_cross.value)
             assert prob_cross.error_code == ErrorCode.CAPABILITY_DENIED
 
-        # project: 12 / 17 / 21 (vault_brief gated under agent_stage / steward_full)
-        for cap, expected_count in (("read_only", 12), ("agent_stage", 17), ("steward_full", 21)):
+        # project: 17 / 26 / 30 (vault_brief & mutating conformance tools gated)
+        for cap, expected_count in (("read_only", 17), ("agent_stage", 26), ("steward_full", 30)):
             srv = create_mcp_stdio_server(
                 profile="project",
                 capability=cap,  # type: ignore[arg-type]
@@ -415,8 +415,8 @@ def test_mcp_profile_capability_matrix_and_denial(
         )
         assert {t.name for t in await ana_srv.list_tools()} == set(STATELESS_ANALYSIS_MCP_TOOL_NAMES)
 
-        # all (pinned, without analysis_allow_roots): 24 / 29 / 40; stateless analysis tools denied
-        for cap, expected_count in (("read_only", 24), ("agent_stage", 29), ("steward_full", 40)):
+        # all (pinned, without analysis_allow_roots): 29 / 38 / 49; stateless analysis tools denied
+        for cap, expected_count in (("read_only", 29), ("agent_stage", 38), ("steward_full", 49)):
             all_srv = create_mcp_stdio_server(
                 profile="all",
                 capability=cap,  # type: ignore[arg-type]
@@ -441,8 +441,8 @@ def test_mcp_profile_capability_matrix_and_denial(
                 await all_srv.call_tool("constraints_analyze", {"ir_path": "ir.json"})
             assert _parse_tool_exc(exc_stateless_denied.value).error_code == ErrorCode.CAPABILITY_DENIED
 
-        # all (pinned, WITH analysis_allow_roots): 27 / 32 / 43
-        for cap, expected_count in (("read_only", 27), ("agent_stage", 32), ("steward_full", 43)):
+        # all (pinned, WITH analysis_allow_roots): 32 / 41 / 52
+        for cap, expected_count in (("read_only", 32), ("agent_stage", 41), ("steward_full", 52)):
             all_with_ana = create_mcp_stdio_server(
                 profile="all",
                 capability=cap,  # type: ignore[arg-type]
@@ -4225,5 +4225,235 @@ def test_mcp_project_init_atomic_rollback_and_relative_bundle_path_parity(
 
     asyncio.run(_run())
     svc.close()
+
+
+def test_mcp_conformance_mounted_and_source_profile_manifest_parity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """MCP artifact_put/get/read_artifact handle CONFORMANCE_SNAPSHOT, MOUNTED_CONTRACT, and SOURCE_PROFILE manifests."""
+    from opendv.cli._mcp_resources import mask_artifact_envelope
+    from opendv.cli._mcp_surface_project import validate_artifact_payload
+    from opendv.models.conformance import (
+        EnterpriseConformancePack,
+        MountedEntityContractSpec,
+    )
+    from opendv.models.merkle import MerkleArtifactManifest
+    from opendv.models.project_spi import ArtifactEnvelope
+
+    ws, state_root, _env, svc = _setup_env(tmp_path, monkeypatch)
+    pid = "mcp-wp1a4"
+    svc.init_project(ProjectInitReq(project_id=pid, domain_namespace="ibor"))
+
+    conf_payload = EnterpriseConformancePack(git_commit_sha="abc123").model_dump(mode="json")
+    mnt_payload = MountedEntityContractSpec(
+        upstream_project_id="upstream-core",
+        upstream_wave_number=1,
+        entity_name="hub_issuer",
+        mount_role="EXTERNAL_READ_ONLY",
+        contract_epoch=1,
+        contract_sha256="d" * 64,
+    ).model_dump(mode="json")
+    sp_payload = SourceProfile(
+        source_id="src_pii",
+        schema_fingerprint="fp-pii",
+        table_count=1,
+        tables=[
+            TableProfile(
+                table_id="src_pii:cust",
+                table_name="cust",
+                row_count_est=1,
+                columns=[
+                    ColumnProfile(
+                        col_name="email",
+                        sql_type="TEXT",
+                        nullable=True,
+                        is_pk=False,
+                        null_ratio=0.0,
+                        distinct_count_est=1,
+                        pii_tags=["email"],
+                        sample_values=["alice@example.com"],
+                    )
+                ],
+            )
+        ],
+    ).model_dump(mode="json")
+
+    assert validate_artifact_payload(ArtifactKind.CONFORMANCE_SNAPSHOT, conf_payload) == conf_payload
+    assert validate_artifact_payload(ArtifactKind.MOUNTED_CONTRACT, mnt_payload) == mnt_payload
+
+    raw_sp_manifest = MerkleArtifactManifest(
+        envelope_version="merkle_v1",
+        artifact_kind=ArtifactKind.SOURCE_PROFILE,
+        header={
+            "source_id": "src_pii",
+            "schema_fingerprint": "fp-pii",
+            "table_count": 1,
+            "tables": sp_payload["tables"],
+        },
+        sorted_leaves={"table_profile": {"src_pii:cust": "e" * 64}},
+    ).model_dump(mode="json")
+    non_decomp_manifest = MerkleArtifactManifest(
+        envelope_version="merkle_v1",
+        artifact_kind=ArtifactKind.MOUNTED_CONTRACT,
+        header={},
+        sorted_leaves={},
+    ).model_dump(mode="json")
+    for bad_kind, bad_payload in (
+        (ArtifactKind.SOURCE_PROFILE, raw_sp_manifest),
+        (ArtifactKind.MOUNTED_CONTRACT, non_decomp_manifest),
+        (ArtifactKind.TARGET_CONFIG, {"envelope_version": "merkle_v1"}),
+    ):
+        with pytest.raises(OpenDVError) as exc_raw:
+            validate_artifact_payload(bad_kind, bad_payload)
+        assert exc_raw.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+
+    fake_env = ArtifactEnvelope(
+        revision_id="rev-sp-manifest",
+        kind=ArtifactKind.SOURCE_PROFILE,
+        key="src_pii",
+        content_sha256="f" * 64,
+        payload=raw_sp_manifest,
+        metadata=RevisionMetadata(actor="human", reason="manifest"),
+        created_at="2026-01-01T00:00:00Z",
+    )
+    masked_manifest = mask_artifact_envelope(svc, pid, fake_env)
+    assert masked_manifest.payload is not None
+    assert masked_manifest.payload["envelope_version"] == "merkle_v1"
+    assert "alice@example.com" not in json.dumps(masked_manifest.payload)
+
+    mismatched_env = fake_env.model_copy(
+        update={
+            "payload": {
+                **raw_sp_manifest,
+                "artifact_kind": str(ArtifactKind.VAULT_IR),
+            }
+        }
+    )
+    with pytest.raises(OpenDVError) as exc_kind:
+        mask_artifact_envelope(svc, pid, mismatched_env)
+    assert exc_kind.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+
+    non_decomp_env = fake_env.model_copy(
+        update={"kind": ArtifactKind.MOUNTED_CONTRACT, "payload": non_decomp_manifest}
+    )
+    with pytest.raises(OpenDVError) as exc_non_decomp:
+        mask_artifact_envelope(svc, pid, non_decomp_env)
+    assert exc_non_decomp.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+
+    async def _run() -> None:
+        srv = create_mcp_stdio_server(
+            profile="state",
+            capability="steward_full",
+            project_id=pid,
+            workspace_root=ws,
+            state_dir=state_root,
+            service=svc,
+        )
+        with pytest.raises(ToolError) as exc_put_manifest:
+            await srv.call_tool(
+                "artifact_put",
+                {"kind": "core.source_profile", "key": "src_pii", "payload": raw_sp_manifest},
+            )
+        assert _parse_tool_exc(exc_put_manifest.value).error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+        put_c = _decode_tool(
+            await srv.call_tool(
+                "artifact_put",
+                {"kind": "core.conformance_snapshot", "key": "default", "payload": conf_payload},
+            )
+        )
+        assert put_c["payload"] == conf_payload
+        put_m = _decode_tool(
+            await srv.call_tool(
+                "artifact_put",
+                {"kind": "core.mounted_contract", "key": "hub_issuer", "payload": mnt_payload},
+            )
+        )
+        assert put_m["payload"] == mnt_payload
+        put_sp = _decode_tool(
+            await srv.call_tool(
+                "artifact_put",
+                {"kind": "core.source_profile", "key": "src_pii", "payload": sp_payload},
+            )
+        )
+        assert "alice@example.com" not in json.dumps(put_sp)
+
+        got_c = _decode_tool(
+            await srv.call_tool("artifact_get", {"kind": "core.conformance_snapshot", "key": "default"})
+        )
+        assert got_c["payload"] == conf_payload
+        got_m = _decode_tool(
+            await srv.call_tool("artifact_get", {"kind": "core.mounted_contract", "key": "hub_issuer"})
+        )
+        assert got_m["payload"] == mnt_payload
+        got_sp = _decode_tool(
+            await srv.call_tool("artifact_get", {"kind": "core.source_profile", "key": "src_pii"})
+        )
+        assert "alice@example.com" not in json.dumps(got_sp)
+
+        res_c = list(await srv.read_resource(f"opendv://projects/{pid}/artifacts/core.conformance_snapshot/default"))
+        assert json.loads(res_c[0].content)["payload"] == conf_payload
+        res_m = list(await srv.read_resource(f"opendv://projects/{pid}/artifacts/core.mounted_contract/hub_issuer"))
+        assert json.loads(res_m[0].content)["payload"] == mnt_payload
+        res_sp = list(await srv.read_resource(f"opendv://projects/{pid}/artifacts/core.source_profile/src_pii"))
+        assert "alice@example.com" not in str(res_sp[0].content)
+
+    asyncio.run(_run())
+    svc.close()
+
+
+def test_mcp_artifact_put_modeling_decision_validates_strict_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """MCP artifact_put validates core.modeling_decision against ProjectModelingDecision instead of raising KeyError."""
+    from opendv.cli._mcp_surface_project import validate_artifact_payload
+    from opendv.models.modeling_decisions import ProjectModelingDecision
+
+    ws, state_root, _env, svc = _setup_env(tmp_path, monkeypatch)
+    pid = "mcp-decision-put"
+    svc.init_project(ProjectInitReq(project_id=pid, domain_namespace="ibor"))
+
+    decision_payload = ProjectModelingDecision(
+        decision_id="DEC-001",
+        status="ACTIVE",
+        origin="manual_steward",
+        dedup_key="hub_issuer:bk",
+        title="Prefer ISIN as primary business key",
+        created_at="2026-12-19T00:00:00Z",
+        updated_at="2026-12-19T00:00:00Z",
+    ).model_dump(mode="json")
+    assert validate_artifact_payload(ArtifactKind.MODELING_DECISION, decision_payload) == decision_payload
+
+    async def _run() -> None:
+        srv = create_mcp_stdio_server(
+            profile="state",
+            capability="steward_full",
+            project_id=pid,
+            workspace_root=ws,
+            state_dir=state_root,
+            service=svc,
+        )
+        with pytest.raises(ToolError) as exc_bad:
+            await srv.call_tool(
+                "artifact_put",
+                {"kind": "core.modeling_decision", "key": "DEC-bad", "payload": {"bad_field": 1}},
+            )
+        assert _parse_tool_exc(exc_bad.value).error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+
+        put_ok = _decode_tool(
+            await srv.call_tool(
+                "artifact_put",
+                {"kind": "core.modeling_decision", "key": "DEC-001", "payload": decision_payload},
+            )
+        )
+        assert put_ok["payload"] == decision_payload
+
+        got = _decode_tool(
+            await srv.call_tool("artifact_get", {"kind": "core.modeling_decision", "key": "DEC-001"})
+        )
+        assert got["payload"] == decision_payload
+
+    asyncio.run(_run())
+    svc.close()
+
 
 

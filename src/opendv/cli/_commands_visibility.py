@@ -20,7 +20,7 @@ from opendv.models import (
     VaultScorecardResp,
 )
 from opendv.models.ontology import ColumnExclusionSpec
-from opendv.models.wire_dtos_visibility import ColumnAccountabilityResp
+from opendv.models.wire_dtos_visibility import ColumnAccountabilityEntry, ColumnAccountabilityResp
 
 if TYPE_CHECKING:
     from opendv.cli._client import CliClient
@@ -206,11 +206,34 @@ def ontology_accountability(
     ctx: typer.Context,
     project: ProjectOpt,
     wave: Annotated[str | None, typer.Option("--wave", help="Target wave identifier.")] = None,
+    table_id: Annotated[
+        str | None, typer.Option("--table-id", help="Filter by source table_id.")
+    ] = None,
+    status: Annotated[
+        str | None, typer.Option("--status", help="Filter by accountability state.")
+    ] = None,
+    search: Annotated[
+        str | None, typer.Option("--search", help="Search table, column, source, or state.")
+    ] = None,
+    limit: Annotated[int, typer.Option("--limit", help="Page size (1..200).")] = 50,
+    offset: Annotated[int, typer.Option("--offset", help="Pagination offset.")] = 0,
+    max_inline_bytes: Annotated[
+        int, typer.Option("--max-inline-bytes", help="Max inline JSON payload bytes.")
+    ] = 262_144,
 ) -> None:
     """Inspect Stage 2 source-column mapping and exclusion accountability."""
     run_cli_action(
         ctx,
-        lambda c: c.get_ontology_accountability(project, wave_id=wave),
+        lambda c: c.get_ontology_accountability(
+            project,
+            wave_id=wave,
+            table_id=table_id,
+            status=status,
+            search=search,
+            limit=limit,
+            offset=offset,
+            max_inline_bytes=max_inline_bytes,
+        ),
         plain_formatter=_fmt_accountability,
     )
 
@@ -254,12 +277,25 @@ def resolve_commit_exclusions(
     if not confirm_suggested_exclusions and not parsed_excludes:
         return []
 
-    accountability = client.get_ontology_accountability(project_id, wave_id=wave_id)
+    all_entries: list[ColumnAccountabilityEntry] = []
+    offset = 0
+    while True:
+        page_resp = client.get_ontology_accountability(
+            project_id,
+            wave_id=wave_id,
+            limit=200,
+            offset=offset,
+            max_inline_bytes=16_777_204,
+        )
+        all_entries.extend(page_resp.entries)
+        if not page_resp.page.has_more or not page_resp.entries:
+            break
+        offset += len(page_resp.entries)
     by_key: dict[tuple[str, str], ColumnExclusionSpec] = {}
-    entries_by_key = {(entry.table_id, entry.col_name): entry for entry in accountability.entries}
+    entries_by_key = {(entry.table_id, entry.col_name): entry for entry in all_entries}
 
     if confirm_suggested_exclusions:
-        for entry in accountability.entries:
+        for entry in all_entries:
             if entry.state != "SUGGESTED_EXCLUSION":
                 continue
             category: Literal["technical_surrogate", "system_audit_metadata"] = (
@@ -325,6 +361,12 @@ def vault_entities_list(
     wave_only: Annotated[
         bool, typer.Option("--wave-only", help="Current wave changes only.")
     ] = False,
+    lod_center: Annotated[
+        str | None, typer.Option("--lod-center", help="Center entity for LOD neighborhood.")
+    ] = None,
+    lod_hops: Annotated[
+        int, typer.Option("--lod-hops", help="LOD neighborhood hop radius (1..3).")
+    ] = 1,
     limit: Annotated[int, typer.Option("--limit", help="Page size (1..200).")] = 50,
     offset: Annotated[int, typer.Option("--offset", help="Pagination offset.")] = 0,
 ) -> None:
@@ -333,13 +375,9 @@ def vault_entities_list(
         ctx,
         lambda c: c.list_vault_entities(
             project,
-            zone=zone,
-            role=role,
-            cluster=cluster,
-            q=q,
-            wave_only=wave_only,
-            limit=limit,
-            offset=offset,
+            zone=zone, role=role, cluster=cluster, q=q,
+            wave_only=wave_only, lod_center=lod_center, lod_hops=lod_hops,
+            limit=limit, offset=offset,
         ),
         plain_formatter=_fmt_entities_page,
     )

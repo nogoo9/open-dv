@@ -836,7 +836,7 @@ def test_cli_04_stdio_mcp_17_tools_end_to_end_and_error_survival(
             tools_resp = await session.list_tools()
             listed_names = [t.name for t in tools_resp.tools]
             assert listed_names == list(MCP_TOOL_NAMES)
-            assert len(listed_names) == 21
+            assert len(listed_names) == 30
 
             # Lifecycle read & memory tools
             proj = _decode_result(await session.call_tool("project_get", {}))
@@ -1088,8 +1088,8 @@ def test_cli_05_contract_exports_and_markdown_reference() -> None:
     jsonschema.validate(instance=cli_spec, schema=cli_schema)
 
     top_groups = {cmd["path"][0] for cmd in cli_spec["subcommands"]}
-    assert len(top_groups) == 16
-    assert len(cli_spec["subcommands"]) == 105
+    assert len(top_groups) == 17
+    assert len(cli_spec["subcommands"]) == 119
     assert top_groups == {
         "serve",
         "doctor",
@@ -1107,6 +1107,7 @@ def test_cli_05_contract_exports_and_markdown_reference() -> None:
         "skills",
         "constraints",
         "score",
+        "registry",
     }
     cmd_paths = {" ".join(cmd["path"]) for cmd in cli_spec["subcommands"]}
     assert {
@@ -1200,7 +1201,7 @@ def test_cli_06_stdio_mcp_profiles_and_capability_matrix(
             assert set(p_tools) == set(PARSING_MCP_TOOL_NAMES)
         assert not (stateless_ws / ".opendv").exists()
 
-        # Default read_only on --profile all --allow-root exposes 27 unique tools (project_list omitted).
+        # Default read_only on --profile all --allow-root exposes 32 unique tools (project_list omitted).
         all_ro_params = StdioServerParameters(
             command=sys.executable,
             args=[
@@ -1226,11 +1227,11 @@ def test_cli_06_stdio_mcp_profiles_and_capability_matrix(
         ):
             await sess_ro.initialize()
             ro_tools = {t.name for t in (await sess_ro.list_tools()).tools}
-            assert len(ro_tools) == 27
+            assert len(ro_tools) == 32
             assert "project_list" not in ro_tools
             assert "artifact_put" not in ro_tools
 
-        # steward_full on --profile all --allow-root exposes 42 unique tools.
+        # steward_full on --profile all --allow-root exposes 52 unique tools.
         all_full_params = StdioServerParameters(
             command=sys.executable,
             args=[
@@ -1264,7 +1265,7 @@ def test_cli_06_stdio_mcp_profiles_and_capability_matrix(
                 | set(PARSING_MCP_TOOL_NAMES)
                 | set(STATELESS_ANALYSIS_MCP_TOOL_NAMES)
             ) - {"project_list"}
-            assert len(a_tools) == 43
+            assert len(a_tools) == 52
             assert set(a_tools) == expected_all
             proj_res = await sess_a.call_tool("project_get", {})
             assert not proj_res.is_error

@@ -44,11 +44,13 @@ WavePinRole = Literal[
     "source_attachment",
     "ocr_receipt",
     "modeling_decision",
+    "conformance_snapshot",
+    "mounted_contract",
 ]
 
 
 class ArtifactKind(StrEnum):
-    """Closed 23-member canonical durable `core.*` artifact kind enumeration."""
+    """Closed 25-member canonical durable `core.*` artifact kind enumeration."""
 
     ONTOLOGY = "core.ontology"
     VAULT_IR = "core.vault_ir"
@@ -73,6 +75,8 @@ class ArtifactKind(StrEnum):
     GLOSSARY_DRAFT = "core.glossary_draft"
     GLOSSARY_PATCH = "core.glossary_patch"
     MODELING_DECISION = "core.modeling_decision"
+    CONFORMANCE_SNAPSHOT = "core.conformance_snapshot"
+    MOUNTED_CONTRACT = "core.mounted_contract"
 
 class ArtifactKindPolicy(StrictModel):
     """Static governance policy governing a single canonical ArtifactKind."""
@@ -271,6 +275,22 @@ ARTIFACT_KIND_POLICIES: Mapping[ArtifactKind, ArtifactKindPolicy] = MappingProxy
             export_policy="core_project_state",
             sealed_wave_policy="freeze",
         ),
+        ArtifactKind.CONFORMANCE_SNAPSHOT: ArtifactKindPolicy(
+            kind=ArtifactKind.CONFORMANCE_SNAPSHOT,
+            scope="wave",
+            mutability="immutable",
+            is_binary=False,
+            export_policy="core_project_state",
+            sealed_wave_policy="freeze",
+        ),
+        ArtifactKind.MOUNTED_CONTRACT: ArtifactKindPolicy(
+            kind=ArtifactKind.MOUNTED_CONTRACT,
+            scope="wave",
+            mutability="immutable",
+            is_binary=False,
+            export_policy="core_project_state",
+            sealed_wave_policy="freeze",
+        ),
     }
 )
 
@@ -290,6 +310,8 @@ class InputProvenance(StrictModel):
     glossary_rev_id: str | None = None
     preferences_sha256: str
     settings_modeling_sha256: str
+    conformance_registry_sha256: str | None = None
+    mounted_contract_digests: dict[str, str] = Field(default_factory=dict)
 
 
 class ArtifactEnvelope(StrictModel):

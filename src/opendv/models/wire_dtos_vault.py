@@ -6,6 +6,10 @@ from typing import Any, Literal
 
 from pydantic import Field, field_validator
 
+from opendv.models.conformance import (
+    EnterpriseCrosswalkContractSpec,
+    MountEmissionMode,
+)
 from opendv.models.diagnostics import (
     AntiPatternJustification,
     BucketAOperator,
@@ -18,8 +22,10 @@ from opendv.models.diagnostics import (
     VerifierDiagnostic,
 )
 from opendv.models.enrichment import DocumentScanTableDecode
+from opendv.models.events import ModelingProgressPayload
 from opendv.models.grounding_ext import CatalogDescriptionBundle
 from opendv.models.grounding_packets import ContainmentDiagnostics
+from opendv.models.merkle import DeltaSynthesisPlan
 from opendv.models.modeling_preferences import (
     ModelingPreferences,
     NextActionEnum,
@@ -49,7 +55,44 @@ class VaultBuildReq(StrictModel):
     business_context_hints: str | None = Field(default=None, max_length=12_000)
     wave_id: str | None = None
     seal: bool = False
+    full_rebuild: bool = False
+    explain_scope: bool = False
     interrupts_mode: Literal["auto", "advisory_only"] = "auto"
+
+
+class MountedEpochDiff(StrictModel):
+    """Epoch and port compatibility diff for one mounted upstream entity contract."""
+
+    upstream_project_id: str
+    entity_name: str
+    mount_role: MountEmissionMode
+    mounted_epoch: int = Field(ge=0)
+    mounted_wave_number: int = Field(ge=1)
+    available_epoch: int | None = Field(default=None, ge=0)
+    available_wave_number: int | None = Field(default=None, ge=1)
+    advisory: str | None = None
+    is_breaking: bool = False
+    breaking_reasons: list[str] = Field(default_factory=list)
+    added_ports: list[str] = Field(default_factory=list)
+    removed_ports: list[str] = Field(default_factory=list)
+    changed_ports: list[str] = Field(default_factory=list)
+
+
+class ExplainScopeResp(StrictModel):
+    """Dry-run impact scope breakdown returned by explain_run_scope / --explain-scope."""
+
+    dirty_tables: list[str] = Field(default_factory=list)
+    clean_tables: list[str] = Field(default_factory=list)
+    invalidated_z3: list[str] = Field(default_factory=list)
+    estimated_shards: int = Field(default=0, ge=0)
+    estimated_tokens: int = Field(default=0, ge=0)
+    impacted_clusters: list[str] = Field(default_factory=list)
+    dirty_entities: list[str] = Field(default_factory=list)
+    carried_forward_entities: list[str] = Field(default_factory=list)
+    skip_stage3a: bool = False
+    has_zone3_consumer: bool = False
+    full_rebuild: bool = False
+    mounted_epoch_diffs: list[MountedEpochDiff] = Field(default_factory=list)
 
 
 class WaiverSubmitReq(StrictModel):
@@ -117,12 +160,36 @@ class AttemptSnapshotSpec(StrictModel):
     """Per-attempt CEGAR snapshot persisted in events_and_receipts."""
 
     attempt: int = Field(ge=0)
-    ir_sha256: str
+    ir_sha256: str | None = None
     energy_e: int | None = None
     v7_score: int | None = None
     diagnostics: list[VerifierDiagnostic] = Field(default_factory=list)
-    draft_ir: DraftVaultIR
+    draft_ir: DraftVaultIR | None = None
+    entity_counts: dict[str, int] = Field(default_factory=dict)
+    summary_json: dict[str, Any] = Field(default_factory=dict)
     horizon_verdict: HorizonCriticVerdict | None = None
+
+
+def draft_ir_snapshot_meta(draft_ir: DraftVaultIR) -> tuple[dict[str, int], dict[str, Any]]:
+    """Compute compact entity_counts and summary_json metadata for a DraftVaultIR."""
+    counts = {
+        "staging_specs": len(draft_ir.staging_specs),
+        "hubs": len(draft_ir.hubs),
+        "links": len(draft_ir.links),
+        "satellites": len(draft_ir.satellites),
+        "pits": len(draft_ir.pits),
+        "bridges": len(draft_ir.bridges),
+        "business_rule_sats": len(draft_ir.business_rule_sats),
+        "mounted_contracts": len(draft_ir.mounted_contracts),
+        "column_triage": len(draft_ir.column_triage),
+    }
+    summary: dict[str, Any] = {
+        "project_id": draft_ir.project_id,
+        "ontology_version": draft_ir.ontology_version,
+        "wave_number": draft_ir.wave_number,
+        "entity_counts": counts,
+    }
+    return counts, summary
 
 
 class GuidedEntityCardSpec(StrictModel):
@@ -246,6 +313,13 @@ class StorageCompileReq(StrictModel):
     dbt_sql_dialect: DbtSqlDialect = "duckdb"
     verify_runtime: bool = False
     wave_id: str | None = None
+    full_rebuild: bool = False
+    include_estate_tests: bool = False
+    execute_estate_tests: bool = False
+    crosswalk_contracts: list[EnterpriseCrosswalkContractSpec] = Field(default_factory=list)
+    core_schema_override: str | None = None
+    high_water_mark: str = "1970-01-01T00:00:00Z"
+    prefix_len: int = Field(default=8, ge=1, le=64)
 
 
 class StorageTargetReq(StrictModel):
@@ -255,6 +329,13 @@ class StorageTargetReq(StrictModel):
     wave_id: str | None = None
     seal: bool = False
     interrupts_mode: Literal["auto", "advisory_only"] = "auto"
+    full_rebuild: bool = False
+    include_estate_tests: bool = False
+    execute_estate_tests: bool = False
+    crosswalk_contracts: list[EnterpriseCrosswalkContractSpec] = Field(default_factory=list)
+    core_schema_override: str | None = None
+    high_water_mark: str = "1970-01-01T00:00:00Z"
+    prefix_len: int = Field(default=8, ge=1, le=64)
 
 
 class ArtifactFileSpec(StrictModel):
@@ -362,7 +443,8 @@ class DraftPreviewRecord(StrictModel):
     v1_v6_fail_count: int = Field(default=0, ge=0)
     v6b_fail_count: int = Field(default=0, ge=0)
     v7_score: int | None = None
-    certified_ir: dict[str, Any]
+    certified_ir: dict[str, Any] | None = None
+    ir_sha256: str | None = None
     updated_at: str
 
 
@@ -398,9 +480,11 @@ __all__ = [
     "AttemptSnapshotSpec",
     "BucketAOperator",
     "BucketAOperatorCall",
+    "DeltaSynthesisPlan",
     "DocumentScanPoolManifest",
     "DocumentScanPoolSummary",
     "DraftPreviewRecord",
+    "ExplainScopeResp",
     "GuidedDecisionCard",
     "GuidedEntityCardSpec",
     "GuidedReadinessBrief",
@@ -413,6 +497,8 @@ __all__ = [
     "HorizonQuestion",
     "MigrationApplyResp",
     "ModelSpecResp",
+    "ModelingProgressPayload",
+    "MountedEpochDiff",
     "ProfileBundle",
     "SemanticCriticSubscores",
     "SemanticCriticVerdict",
@@ -427,4 +513,5 @@ __all__ = [
     "VaultStatusResp",
     "VaultVerifyResp",
     "WaiverSubmitReq",
+    "draft_ir_snapshot_meta",
 ]

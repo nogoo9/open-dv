@@ -35,13 +35,17 @@ from opendv.service.workflows._discovery_wave_ops import (
     resolve_wave_record,
 )
 from opendv.service.workflows._vault_decisions import load_effective_active_decisions
-from opendv.service.workflows._vault_helpers import load_verifier_inputs
+from opendv.service.workflows._vault_helpers import load_verifier_inputs_for_scaling
 from opendv.service.workflows._vault_provenance import (
     commit_wave_artifacts,
     compute_wave_input_provenance,
 )
 from opendv.storage.prover.duckdb_prover import DuckDbProverAdapter
 from opendv.verifier import VerifierReport, run_v1_to_v6_gates
+from opendv.verifier._v25_conf_rules import (
+    raise_for_conformance_diagnostics,
+    verify_v5_conformance,
+)
 
 
 def resolve_target_wave_for_vault_read(
@@ -127,7 +131,7 @@ def verify_vault_for_wave(
         )
     eff_wave_id = target_wave.wave_id if target_wave is not None else wave_id
     _, ir_sha256, ir = _load_vault_ir_with_digest(project_service, project_id, wave_id=eff_wave_id)
-    _ont, _profs, _cls, _locks, _prior, _assump, ctx = load_verifier_inputs(
+    bundle = load_verifier_inputs_for_scaling(
         project_service,
         runtime_store,
         workspace_root,
@@ -139,9 +143,13 @@ def verify_vault_for_wave(
     active_decisions = load_effective_active_decisions(
         project_service, project_id, wave_id=eff_wave_id
     )
-    ctx = ctx.model_copy(update={"active_modeling_decisions": tuple(active_decisions)})
+    ctx = bundle.ctx.model_copy(update={"active_modeling_decisions": tuple(active_decisions)})
     report: VerifierReport = run_v1_to_v6_gates(
-        ir, ctx, prover=DuckDbProverAdapter(), include_v6b=True
+        ir,
+        ctx,
+        prover=DuckDbProverAdapter(),
+        include_v6b=True,
+        proving_row_store=bundle.proving_row_store,
     )
     attach_conflicting_decision_ids(
         report, ir, ontology=ctx.ontology, active_decisions=active_decisions
@@ -372,6 +380,49 @@ def submit_vault_waiver_op(
     return justs[0]
 
 
+def _preflight_conformance_before_waiver(
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
+    workspace_root: Path,
+    project_id: str,
+    *,
+    wave_id: str | None = None,
+    secret_store: KeyringSecretStore | None = None,
+    parsing_service: ParsingService | None = None,
+) -> None:
+    """Reject superseded mounted epochs (DV-CONF-004 -> 409) before mutating SQLite."""
+    view = project_service.get_project_view(project_id)
+    eff_wave_id, _, _ = resolve_governed_write_wave(
+        project_service, view, requested_wave_id=wave_id, allow_auto_open=False
+    )
+    target_wave = next(w for w in view.waves if w.wave_id == eff_wave_id)
+    if (
+        target_wave.status != "OPEN"
+        or target_wave.active_vault_ir_rev_id is None
+        or target_wave.certification_status is None
+    ):
+        return
+    _, _, ir = _load_vault_ir_with_digest(project_service, project_id, wave_id=eff_wave_id)
+    bundle = load_verifier_inputs_for_scaling(
+        project_service,
+        runtime_store,
+        workspace_root,
+        project_id,
+        wave_id=eff_wave_id,
+        secret_store=secret_store,
+        parsing_service=parsing_service,
+    )
+    conf_diags = verify_v5_conformance(
+        ir,
+        conformance_pack=bundle.ctx.conformance_pack,
+        mounted_contracts=bundle.ctx.mounted_contracts,
+        logical_ports=bundle.ctx.logical_ports,
+        locks=bundle.ctx.evolution_locks,
+        prior_ir=bundle.ctx.prior_certified_ir,
+    )
+    raise_for_conformance_diagnostics(conf_diags, include_contract_violations=False)
+
+
 def apply_vault_waivers_op(
     project_service: ProjectService,
     runtime_store: RuntimeCoordinationStore,
@@ -384,6 +435,15 @@ def apply_vault_waivers_op(
     parsing_service: ParsingService | None = None,
 ) -> VaultVerifyResp:
     """Apply V6b waivers onto open wave Vault IR with InputProvenance and re-verify."""
+    _preflight_conformance_before_waiver(
+        project_service,
+        runtime_store,
+        workspace_root,
+        project_id,
+        wave_id=wave_id,
+        secret_store=secret_store,
+        parsing_service=parsing_service,
+    )
     eff_wave_id, _ = _commit_waivers_atomic(
         project_service,
         project_id,

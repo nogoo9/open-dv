@@ -77,27 +77,33 @@ describe("Open-DV HomePage splash architecture", () => {
 			expect(html).toContain(`id="qs-tab-${id}"`);
 			expect(html).toContain(`id="qs-panel-${id}"`);
 		}
-		expect(html).toContain("uv run opendv skills list");
+		expect(html).toContain("opendv skills list");
+		expect(html).toContain("opendv skills export --target claude");
+		expect(html).toContain("opendv skills export --target agents");
+		expect(html).toContain("Try asking your agent");
 		expect(html).toContain(
-			"uv run opendv skills export --skill data-vault-2-modeling --target agents",
+			"Help me get started with open-dv — walk me through the demo project step by step.",
 		);
 		expect(html).toContain(
-			"uv run opendv skills export --skill opendv-scoring --target claude",
+			"Model the CSVs in ./data into a Data Vault and highlight any hard-to-undo decisions.",
+		);
+		expect(html).toContain(
+			"Audit my existing Data Vault project and show the top risks to fix first.",
 		);
 		expect(html).toContain(
 			"uv run opendv --json constraints analyze --project am_demo",
 		);
 	});
 
-	test("compiles v2.3.0 release post and living architecture Resource and links them from #whats-new", () => {
+	test("compiles v2.4.0 release post and living architecture Resource and links them from #whats-new", () => {
 		expect(WHATS_NEW_CARDS.map((c) => c.href)).toEqual([
-			"/blog/v2-3-0-release/",
+			"/blog/v2-4-0-release/",
 			"/blog/architecture/",
 			"/blog/agentic-modeling-context-and-synthesis/",
 		]);
 
 		const posts = loadPublishedBlogPosts();
-		const rel = posts.find((p) => p.entry.slug === "v2-3-0-release");
+		const rel = posts.find((p) => p.entry.slug === "v2-4-0-release");
 		const arch = posts.find((p) => p.entry.slug === "architecture");
 		expect(rel?.entry.category).toBe("Releases");
 		expect(

@@ -427,7 +427,7 @@ def ontology_glossary(
             "--action",
             help=(
                 "Mode 1: emit-packet|validate|approve. "
-                "Mode 2 (--project): bootstrap|approve|reject|confirm."
+                "Mode 2 (--project): show|bootstrap|approve|reject|confirm."
             ),
         ),
     ],

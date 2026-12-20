@@ -1,10 +1,48 @@
-# Steward Holds, Answer Payloads & Result Peeks
+# Steward Holds, Recovery Flows & Command-to-Template Map
 
-Use this reference when handling `HOLD_CHECKPOINTED` runs or formatting terminal output during an `opendv-copilot` session.
+Use this reference during an `opendv-copilot` session whenever a run pauses (`HOLD_CHECKPOINTED` / `UNCERTIFIED_DRAFT`) or when mapping CLI JSON output to [`result-presentation-templates.md`](result-presentation-templates.md).
 
-## 1. Resolving `HOLD_CHECKPOINTED` Runs (`--answers-json`)
+> **CLI Binary Rule:** Use bare `opendv` when installed on `PATH`, or prefix with `uv run` inside a source checkout. Always place `--json` **before** the command group.
 
-Both `opendv ontology answer` (Stage 2) and `opendv vault hold` (Stage 3) expect `--answers-json` to point to a flat JSON dictionary mapping each surfaced `question_id` to its selected answer string (`HoldAnswersReq`: `dict[str, str]`):
+---
+
+## 1. Command → Presentation Template Map
+
+| Stage / Task | Real CLI Command(s) | Render Using |
+| :--- | :--- | :--- |
+| Preflight | `opendv --json doctor --probe` | Silent check (use **Template 7** only if blocked) |
+| Stage 1 Data Profile | `opendv --json source catalog --project <id>` | **Template 1** (Data Profile Card) |
+| Stage 2 Concepts & Coverage | `opendv --json ontology concepts list --project <id>` + `ontology accountability --project <id>` | **Template 2** (Concepts & Coverage Bar) |
+| Stage 2 Glossary Approval Hold | `opendv --json ontology glossary --project <id> --action approve\|reject ...` | **Template 2** (Glossary Approval Card) |
+| Stage 2 Clarification Hold | Read questions from `HOLD_CHECKPOINTED` JSON output of `ontology construct --wait` / `ontology answer --wait` | **Template 3** (Steward Decision Card) |
+| Stage 3 Clarification Hold | `opendv --json vault status --project <id> --run <run_id> --holds-only` | **Template 3** (Steward Decision Card) |
+| Stage 3 Blueprint & Health | `vault entities list` + `vault scorecard` + `constraints analyze` + `score evaluate` | **Template 4** (ASCII Map, Scorecard & Risks) |
+| Stage 3 Executive Brief *(optional)* | `opendv --json score brief --project <id>` | Attach summary bullets below **Template 4** |
+| Wave-2 Delta Scope Preview | `opendv --json vault build --project <id> --explain-scope` | **Template 6** (Delta Scope Card) |
+| Stage 4 Live Query Peek | `storage compile --target duckdb_local --verify-runtime` → `storage migrate --target duckdb_local` → `storage query` | **Template 5** (Live Query Peek & Deliverables) |
+| Errors & Stopped Runs | `AGENT_NOT_CONFIGURED`, `DRIVER_MISSING`, `UNCERTIFIED_DRAFT`, `VERIFICATION_GATE_FAILED`, `INTERNAL_SERVER_ERROR` | **Template 7** (Friendly Error & Recovery Card) |
+
+---
+
+## 2. Resolving Stage 2 `HOLD_CHECKPOINTED` Runs
+
+Check whether the paused hold is **`glossary_approval`** or a normal **clarification hold** before running any command:
+
+### A. `glossary_approval` Hold (common on `--domain-mode arbitrary`)
+**Do NOT call `ontology answer`** — it rejects glossary holds with `ONT_EVO_CONTRACT_VIOLATION` (`exit 2`). Show **Template 2**, wait for the user's decision, then approve or reject using the draft SHA-256 from the hold payload:
+
+```bash
+opendv --json ontology glossary --project demo_retail --action approve --expected-sha256 <draft_sha> --approved-by steward --wait
+```
+
+To request edits instead:
+
+```bash
+opendv --json ontology glossary --project demo_retail --action reject --expected-sha256 <draft_sha> --feedback "Refine order key definition"
+```
+
+### B. Regular Clarification Hold (`ClarificationQuestion` list)
+Write a flat JSON map (`hold_answers.json`) mapping each `question_id` to the chosen option string:
 
 ```json
 {
@@ -13,76 +51,79 @@ Both `opendv ontology answer` (Stage 2) and `opendv vault hold` (Stage 3) expect
 }
 ```
 
-Workflow when any `--wait` command returns `"status": "HOLD_CHECKPOINTED"`:
-
-1. Read the paused `run_id` and question list from the JSON response (or inspect Stage 3 holds cleanly via):
+Present **Template 3**, wait for confirmation, write the file, and resume:
 
 ```bash
-uv run opendv --json vault status --project am_copilot --run run_456 --holds-only
-```
-
-2. Present each question to the user in a concise Markdown table: `question_id`, conflicting columns or sample rows (`left` vs `right`), available options, and your recommended default.
-3. Wait for the user to confirm their choice, write `answers.json` to disk using a clean file write (avoid complex inline PowerShell quoting), and submit:
-
-```bash
-uv run opendv --json ontology answer --project am_copilot --run run_123 --answers-json answers.json --wait
-uv run opendv --json vault hold --project am_copilot --run run_456 --answers-json answers.json --wait
-```
-
-4. If Stage 3 surfaces provisional Gate V8 Horizon assumptions during or after build, review them with the user before accepting:
-
-```bash
-uv run opendv --json vault horizon --project am_copilot --run run_456 --action accept --wait
-```
-
-5. If a persisted `V7-Q-*` decision later conflicts with a non-waivable structural gate (e.g., `V1` / `DV-STR-011`) and leaves the build in `UNCERTIFIED_DRAFT`, inspect active decisions and supersede the sticky decision before rebuilding:
-
-```bash
-uv run opendv --json vault decisions list --project am_copilot
-uv run opendv --json vault decisions revise dec_123 --project am_copilot --direction "single_six_way_link: Use one unit-of-work link" --rationale "Resolves non-waivable V1 DV-STR-011 chasm error"
+opendv --json ontology answer --project demo_retail --run <run_id> --answers-json hold_answers.json --wait
 ```
 
 ---
 
-## 2. Compact Markdown Templates for User Peeks
+## 3. Resolving Stage 3 `HOLD_CHECKPOINTED` & Horizon Reviews
 
-Keep output scannable inside `agy` and Claude Code by summarizing CLI JSON into short tables:
+1. Inspect open holds without raw JSON noise:
 
-### Stage 1 Catalog Peek (`source catalog`)
-- Group by `Tables` vs `Documents`.
-- Columns: `Name | Kind | Rows x Cols | PII Cols | Scan / Status`.
-- Explicitly highlight any PDF page requiring `source approve-scan`.
+```bash
+opendv --json vault status --project demo_retail --run <run_id> --holds-only
+```
 
-### Stage 3 Vault Topology & Scorecard Peek (`vault entities list` + `scorecard`)
-- First give a one-line Z0–Z4 count summary (`Hubs | Links | Satellites | PIT/Bridges | Z4 Marts`).
-- Highlight PII satellites (`sat_*_pii`) and Effectivity Satellites (`esat_*` / `mas_*`) by name.
-- Summarize `vault scorecard` by gate (`V1`..`V6b`): `Passed | Waivable | Blocking` (0 failures = ready for Step 7).
+2. Present **Template 3** for each question (tag *Hard to change after launch* when `impact_if_locked` / `impact_summary` signals breaking change or a linked constraint has `IRREVERSIBLE_REKEY` / `NEW_STRUCTURE_REQUIRED` blast radius).
+3. Write `vault_answers.json` and resume:
 
-### Stage 4 Live DuckDB Peek (`storage query`)
-- Print the exact `SELECT` executed and show up to `5–10` sample rows as a clean Markdown table, noting which PII columns remain excluded from `information_mart.vw_*_current`.
+```bash
+opendv --json vault hold --project demo_retail --run <run_id> --answers-json vault_answers.json --wait
+```
+
+4. If Gate V8 Horizon assumptions appear, confirm with the user before accepting:
+
+```bash
+opendv --json vault horizon --project demo_retail --run <run_id> --action accept --wait
+```
+
+5. For waivable `V6b` findings only, record an audited waiver:
+
+```bash
+opendv --json vault waive --project demo_retail --rule <rule_id> --entity <entity_name> --rationale "Steward-approved exception"
+```
+
+6. If a sticky `V7-Q-*` decision conflicts with a non-waivable gate, inspect and revise it before rebuilding:
+
+```bash
+opendv --json vault decisions list --project demo_retail
+opendv --json vault decisions revise <decision_id> --project demo_retail --direction "single_six_way_link: Use one unit-of-work link" --rationale "Resolves non-waivable V1 DV-STR-011 error"
+```
 
 ---
 
-## 3. Cross-Platform Shell, Keyring & Python Hygiene (macOS / Linux / Windows)
+## 4. Recovering `UNCERTIFIED_DRAFT` (`exit 5`)
 
-1. **File-based JSON flags:** Always pass `--answers-json answers.json` (file path) instead of inline JSON strings so commands run cleanly in both POSIX `bash`/`zsh` and Windows PowerShell.
-2. **Scoped Python heredocs:** Run quick ad-hoc DuckDB or YAML inspections inside Open-DV's virtual environment:
-   - **macOS / Linux (`bash` / `zsh`):**
-     ```bash
-     uv run python - <<'PY'
-     import duckdb
-     print(duckdb.sql("SELECT COUNT(*) FROM read_ndjson('chunks.jsonl')").fetchall())
-     PY
-     ```
-   - **Windows (PowerShell):**
-     ```powershell
-     @'
-     import duckdb
-     print(duckdb.sql("SELECT COUNT(*) FROM read_ndjson('chunks.jsonl')").fetchall())
-     '@ | uv run python -
-     ```
-3. **Headless Linux Secret Storage:** macOS Keychain, desktop Linux Secret Service, and Windows Credential Manager work out of the box. On headless Linux servers/SSH without D-Bus Secret Service, run:
-   ```bash
-   uv run opendv --json settings set --secret-backend user_state_file
-   ```
-4. **Never touch `.opendv/` SQLite directly:** Always inspect state via `opendv --json ...` commands so WAL leases stay consistent.
+- **Stage 3 post-stop recovery (two steps):** `vault control` only queues a signal and does **not** resume a stopped run. Ensure `--extra-turns` / `--extra-tokens` pushes the ceiling above current usage, write `{}` to `empty.json`, then resume:
+
+```bash
+opendv --json vault control --project demo_retail --run <run_id> --action raise-budget --extra-turns 5 --extra-tokens 100000
+opendv --json vault hold --project demo_retail --run <run_id> --answers-json empty.json --wait
+```
+
+  *(Note: `--action accept-best` is strictly an **in-flight mid-run** signal on non-`strict` runs with zero deterministic gate failures, before the run stops.)*
+- **Stage 2 post-stop recovery:** `ontology control` applies only to **in-flight (`RUNNING`)** Stage 2 runs. For a stopped Stage 2 `UNCERTIFIED_DRAFT`, raise budget settings if needed and re-run `opendv --json ontology construct --project demo_retail --wait`.
+
+---
+
+## 5. Stage 4 Live DuckDB Peek (No `uv run python` Needed)
+
+Always run `storage compile` and `storage migrate` **before** `storage query`. Pick `<view>` dynamically from the project's actual compiled/migrated `information_mart.vw_*` views (never hardcode `vw_holding_current`):
+
+```bash
+opendv --json storage compile --project demo_retail --target duckdb_local --verify-runtime
+opendv --json storage migrate --project demo_retail --target duckdb_local
+opendv --json storage query --project demo_retail --sql "SELECT * FROM information_mart.<view> LIMIT 5" --limit 5
+```
+
+- **Cross-platform hygiene:** Always pass `--answers-json` as a file path (`hold_answers.json` / `empty.json`) so commands behave identically on macOS, Linux, and Windows PowerShell.
+- **Headless Linux secrets:** If no desktop keyring daemon is running, switch to file-backed secrets before running positional `opendv secrets set <KEY> --prompt`:
+
+```bash
+opendv --json settings set --secret-backend user_state_file
+```
+
+- **Never touch `.opendv/` SQLite directly:** Always inspect state through `opendv --json ...` commands so WAL leases remain intact.

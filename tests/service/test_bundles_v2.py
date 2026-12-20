@@ -563,12 +563,40 @@ def test_sequential_conflict_rename_and_jcs_rehash(tmp_path: Path) -> None:
         src_svc, src_rt, "am-ibor-2026", full_zip, mode="full_demo"
     )
 
-    verified = inspect_and_verify_archive(full_zip)
-    pre = prevalidate_bundle_entries(verified.json_entries, "am-ibor-2026", "am-ibor-2026-copy")
+    from opendv.service.bundles._streaming_jsonl import (
+        LOGICAL_SHA_KEY,
+        MANIFEST_SHA_KEY,
+        compute_manifest_self_sha256,
+        read_non_blob_json_entries,
+    )
+    from opendv.service.bundles.zip_guard import (
+        MAX_JSON_OBJECT_BYTES,
+        MAX_TOTAL_JSON_BYTES,
+        open_verified_archive,
+    )
+
+    with open_verified_archive(full_zip) as (verified, zf):
+        non_blob = read_non_blob_json_entries(
+            zf,
+            verified.json_entry_names,
+            max_entry_bytes=MAX_JSON_OBJECT_BYTES,
+            max_total_bytes=MAX_TOTAL_JSON_BYTES,
+        )
+    pre = prevalidate_bundle_entries(
+        non_blob,
+        "am-ibor-2026",
+        "am-ibor-2026-copy",
+        verified_blob_kinds=verified.verified_blob_kinds,
+    )
     vault_envs = [e for e in pre.artifact_envelopes if e.kind == ArtifactKind.VAULT_IR]
-    renamed_ir_pre = CertifiedVaultIR.model_validate(vault_envs[0].payload)
-    assert renamed_ir_pre.project_id == "am-ibor-2026-copy"
-    assert vault_envs[0].content_sha256 == sha256_jcs(renamed_ir_pre)
+    manifest_payload = vault_envs[0].payload or {}
+    assert manifest_payload["envelope_version"] == "merkle_v1"
+    assert manifest_payload["header"]["project_id"] == "am-ibor-2026-copy"
+    assert manifest_payload["header"][LOGICAL_SHA_KEY] == vault_envs[0].content_sha256
+    assert manifest_payload["header"][MANIFEST_SHA_KEY] == compute_manifest_self_sha256(
+        ArtifactKind.VAULT_IR, manifest_payload["header"], manifest_payload["sorted_leaves"]
+    )
+    assert pre.merkle_rev_remap
 
     dst_home = tmp_path / "dst_ws"
     dst_svc, _, dst_rt = _make_bundle_env(dst_home)
@@ -1248,3 +1276,634 @@ def test_import_rejects_invalid_project_json_and_mismatched_manifest_project_id(
             secret_store=_LocalSecretStore({"DATABRICKS_TOKEN": "tok-123"}),
         )
     assert mismatch_exc.value.error_code == ErrorCode.BUNDLE_HASH_MISMATCH
+
+
+def test_streaming_merkle_all_kinds_cluster_id_runtime_exclusion_and_conformance(
+    tmp_path: Path,
+) -> None:
+    """Round-trip all 5 decomposable kinds, cluster_id, conformance/mounted artifacts, excluding runtime blobs."""
+    import sqlite3
+
+    from opendv.models._security_guards import (
+        MAX_ARCHIVE_ENTRIES,
+        MAX_ARCHIVE_UNCOMPRESSED_BYTES,
+    )
+    from opendv.models.conformance import (
+        EnterpriseConformancePack,
+        MountedEntityContractSpec,
+    )
+    from opendv.models.evolution_lock import EvolutionLockSpec, LockedSatelliteSpec
+    from opendv.models.grounding_ext import CatalogDescriptionBundle, RawDescriptionEntry
+    from opendv.models.modeling_preferences import PkContainmentOverlap
+    from opendv.models.ontology import CanonicalBusinessConcept, ConceptTableBinding
+    from opendv.models.sources import ColumnProfile
+
+    assert MAX_ARCHIVE_ENTRIES == 500
+    assert MAX_ARCHIVE_UNCOMPRESSED_BYTES == 250 * 1024 * 1024
+
+    src_svc, _, src_rt = _make_bundle_env(tmp_path / "src_merkle")
+    _seed_project(src_svc)
+    pid = "am-ibor-2026"
+    view = src_svc.get_project_view(pid)
+    meta = RevisionMetadata(actor="human", reason="wp1a4")
+
+    prof = SourceProfile(
+        source_id="src_db",
+        schema_fingerprint="fp-clustered",
+        table_count=2,
+        tables=[
+            TableProfile(
+                table_id="src_db:acct",
+                table_name="acct",
+                row_count_est=10,
+                cluster_id="cluster_042",
+                columns=[
+                    ColumnProfile(
+                        col_name="acct_id",
+                        sql_type="TEXT",
+                        nullable=False,
+                        is_pk=True,
+                        pk_ord=1,
+                        null_ratio=0.0,
+                        distinct_count_est=10,
+                    )
+                ],
+            ),
+            TableProfile(
+                table_id="src_db:pos",
+                table_name="pos",
+                row_count_est=20,
+                cluster_id="cluster_042",
+                columns=[
+                    ColumnProfile(
+                        col_name="pos_id",
+                        sql_type="TEXT",
+                        nullable=False,
+                        is_pk=True,
+                        pk_ord=1,
+                        null_ratio=0.0,
+                        distinct_count_est=20,
+                    )
+                ],
+            ),
+        ],
+        pk_containment_overlaps=[
+            PkContainmentOverlap(
+                left_source_id="src_db",
+                left_table_id="src_db:pos",
+                left_col="pos_id",
+                right_source_id="src_db",
+                right_table_id="src_db:acct",
+                right_col="acct_id",
+                overlap_ratio=0.95,
+                compared_hashes=10,
+                confidence_tier="HIGH",
+            )
+        ],
+    )
+    ont = GraphAOntology(
+        ontology_version="2.0.0",
+        domain_namespace="asset_management",
+        concepts=[
+            CanonicalBusinessConcept(
+                concept_uri="urn:am:Account",
+                concept_name="Account",
+                description="Investment account",
+                key_authority_tier="TIER_1_GLOBAL_STANDARD",
+                table_bindings=[
+                    ConceptTableBinding(
+                        source_id="src_db",
+                        table_id="src_db:acct",
+                        col_name="acct_id",
+                    )
+                ],
+            )
+        ],
+    )
+    cat = CatalogDescriptionBundle(
+        bundle_sha256="a" * 64,
+        entries=[
+            RawDescriptionEntry(
+                source_id="src_db",
+                table_id="src_db:acct",
+                column_name="acct_id",
+                raw_text="Account identifier",
+                origin="catalog_comment",
+                origin_locator="src_db.acct.acct_id",
+            )
+        ],
+    )
+    evo = EvolutionLockSpec(
+        wave_number=1,
+        locked_source_columns={"src_db:acct": ["acct_id"]},
+        locked_source_column_types={"src_db:acct": {"acct_id": "UTF8_STRING"}},
+        iceberg_high_water_marks={"src_db:acct": 1},
+        physical_aliases={"hub_account": "hub_account"},
+        locked_sat_specs={
+            "sat_account": LockedSatelliteSpec(
+                sat_kind="STANDARD",
+                parent_name="hub_account",
+                hash_diff_cols=("acct_id",),
+            )
+        },
+    )
+    conf_pack = EnterpriseConformancePack(git_commit_sha="deadbeef")
+    mounted = MountedEntityContractSpec(
+        upstream_project_id="core-ref",
+        upstream_wave_number=1,
+        entity_name="hub_currency",
+        mount_role="EXTERNAL_READ_ONLY",
+        contract_epoch=1,
+        contract_sha256="c" * 64,
+    )
+    writes = [
+        ArtifactWriteOp(
+            revision_id=f"rev-{tag}",
+            kind=kind,
+            key=key,
+            wave_id="wave-1",
+            content_sha256=sha256_jcs(obj.model_dump(mode="json")),
+            payload=obj.model_dump(mode="json"),
+            metadata=meta,
+        )
+        for tag, kind, key, obj in (
+            ("ont-merkle", ArtifactKind.ONTOLOGY, "default", ont),
+            ("prof-cl", ArtifactKind.SOURCE_PROFILE, "src_db", prof),
+            ("cat-1", ArtifactKind.CATALOG_DESCRIPTIONS, "src_db", cat),
+            ("evo-1", ArtifactKind.EVOLUTION_LOCK, "W001", evo),
+            ("conf-1", ArtifactKind.CONFORMANCE_SNAPSHOT, "default", conf_pack),
+            ("mnt-1", ArtifactKind.MOUNTED_CONTRACT, "hub_currency", mounted),
+        )
+    ]
+    src_svc.commit_changeset(
+        ProjectChangeSet(
+            project_id=pid,
+            required_lease_epoch=view.lease_fence_epoch,
+            artifact_writes=writes,
+        )
+    )
+    # Inject internal runtime blobs that must NEVER leak into exported .opendv.zip shards
+    for rkind in ("runtime_draft_ir", "runtime_certified_ir"):
+        raw = dumps_jcs_bytes({"internal_kind": rkind})
+        src_svc.put_entity_blob(
+            pid, hashlib.sha256(raw).hexdigest(), rkind, f"k-{rkind}", raw,
+            skip_canonical_reparse=True,
+        )
+
+    out_zip = tmp_path / "merkle_all.core.opendv.zip"
+    _, manifest = export_project_bundle(src_svc, src_rt, pid, out_zip)
+    blob_members = [m for m in manifest.entries if m.startswith("artifacts/blobs/")]
+    assert blob_members and len(blob_members) <= 64
+    assert "artifacts/conformance_snapshots.json" in manifest.entries
+    assert "artifacts/mounted_contracts.json" in manifest.entries
+    verified_arc = inspect_and_verify_archive(out_zip)
+    assert set(verified_arc.blob_entry_names) == set(blob_members)
+    assert not any(n.startswith("artifacts/blobs/") for n in verified_arc.json_entry_names)
+
+    with zipfile.ZipFile(out_zip, "r") as zf:
+        for bm in blob_members:
+            for line in zf.read(bm).decode("utf-8").splitlines():
+                rec = json.loads(line)
+                assert rec["entity_kind"] not in ("runtime_draft_ir", "runtime_certified_ir")
+                assert set(rec.keys()) == {"entity_sha256", "entity_kind", "entity_key", "jcs_json"}
+
+    dst_home = tmp_path / "dst_merkle"
+    dst_svc, _, dst_rt = _make_bundle_env(dst_home)
+    secrets = _LocalSecretStore({"DATABRICKS_TOKEN": "tok-123"})
+    import_project_bundle(dst_svc, dst_rt, out_zip, secret_store=secrets)
+    assert dst_svc.verify_project(pid).ok is True
+
+    # Verify TableProfile.cluster_id forwarded directly into sources.tables_index_json
+    dst_db = dst_home / "projects" / pid / "project.sqlite"
+    with sqlite3.connect(dst_db) as conn:
+        t_idx_raw = conn.execute(
+            "SELECT tables_index_json FROM sources WHERE source_id = 'src_db'"
+        ).fetchone()[0]
+    t_idx = json.loads(t_idx_raw)
+    assert {r["table_id"]: r["cluster_id"] for r in t_idx} == {
+        "src_db:acct": "cluster_042",
+        "src_db:pos": "cluster_042",
+    }
+
+    assert dst_svc.get_artifact(pid, kind=ArtifactKind.ONTOLOGY, key="default").payload == ont.model_dump(mode="json")
+    assert dst_svc.get_artifact(pid, kind=ArtifactKind.SOURCE_PROFILE, key="src_db").payload == prof.model_dump(mode="json")
+    assert dst_svc.get_artifact(pid, kind=ArtifactKind.CATALOG_DESCRIPTIONS, key="src_db").payload == cat.model_dump(mode="json")
+    assert dst_svc.get_artifact(pid, kind=ArtifactKind.EVOLUTION_LOCK, key="W001").payload == evo.model_dump(mode="json")
+    assert dst_svc.get_artifact(pid, kind=ArtifactKind.CONFORMANCE_SNAPSHOT, key="default").payload == conf_pack.model_dump(mode="json")
+    assert dst_svc.get_artifact(pid, kind=ArtifactKind.MOUNTED_CONTRACT, key="hub_currency").payload == mounted.model_dump(mode="json")
+
+    # Rename conflict keeps entity_blobs immutable and relinks active_vault_ir_rev_id + wave pins
+    orig_ir_rev = dst_svc.get_project_view(pid).active_vault_ir_rev_id
+    with sqlite3.connect(dst_db) as conn:
+        orig_blob_shas = {r[0] for r in conn.execute("SELECT entity_sha256 FROM entity_blobs")}
+
+    rep_ren = import_project_bundle(dst_svc, dst_rt, out_zip, secret_store=secrets, conflict="rename")
+    ren_pid = rep_ren.project_id
+    assert ren_pid == "am-ibor-2026-copy"
+    assert dst_svc.verify_project(ren_pid).ok is True
+    assert dst_svc.get_artifact(ren_pid, kind=ArtifactKind.ONTOLOGY, key="default").payload == ont.model_dump(mode="json")
+    assert dst_svc.get_artifact(ren_pid, kind=ArtifactKind.SOURCE_PROFILE, key="src_db").payload == prof.model_dump(mode="json")
+    assert dst_svc.get_artifact(ren_pid, kind=ArtifactKind.EVOLUTION_LOCK, key="W001").payload == evo.model_dump(mode="json")
+    ren_view = dst_svc.get_project_view(ren_pid)
+    assert ren_view.active_vault_ir_rev_id is not None
+    assert ren_view.active_vault_ir_rev_id != orig_ir_rev
+    ren_pins = dst_svc.list_wave_pins(ren_pid, "wave-1")
+    assert any(p.role == "vault_ir" and p.revision_id == ren_view.active_vault_ir_rev_id for p in ren_pins)
+    ren_db = dst_home / "projects" / ren_pid / "project.sqlite"
+    with sqlite3.connect(ren_db) as conn:
+        ren_blob_shas = {r[0] for r in conn.execute("SELECT entity_sha256 FROM entity_blobs")}
+    assert ren_blob_shas == orig_blob_shas
+
+
+def test_streaming_blob_tamper_depth_size_and_runtime_kind_rejections(tmp_path: Path) -> None:
+    """Reject tampered leaves, tampered manifest headers, depth>64, >4MiB lines, and forbidden blob entries."""
+    from opendv.service.bundles._streaming_jsonl import (
+        MANIFEST_SHA_KEY,
+        MAX_JSONL_LINE_BYTES,
+    )
+
+    src_svc, _, src_rt = _make_bundle_env(tmp_path / "src_tamp")
+    _seed_project(src_svc)
+    valid_zip = tmp_path / "base.core.opendv.zip"
+    export_project_bundle(src_svc, src_rt, "am-ibor-2026", valid_zip)
+
+    with zipfile.ZipFile(valid_zip, "r") as zf:
+        base_entries = {n: zf.read(n) for n in zf.namelist() if n != "manifest.json"}
+    first_blob = sorted(n for n in base_entries if n.startswith("artifacts/blobs/"))[0]
+    first_line = json.loads(base_entries[first_blob].decode("utf-8").splitlines()[0])
+
+    # 1. Tampered leaf jcs_json (outer manifest re-signed) -> BUNDLE_HASH_MISMATCH
+    bad_leaf = {**first_line, "jcs_json": {**first_line["jcs_json"], "_tamper": 1}}
+    tampered_leaf_zip = _signed_bundle(
+        tmp_path / "bad_leaf.opendv.zip",
+        entries={**base_entries, first_blob: dumps_jcs_bytes(bad_leaf) + b"\n"},
+    )
+    with pytest.raises(OpenDVError) as exc_leaf:
+        inspect_and_verify_archive(tampered_leaf_zip)
+    assert exc_leaf.value.error_code == ErrorCode.BUNDLE_HASH_MISMATCH
+
+    # 2. Tampered MerkleArtifactManifest header (self-digest mismatch) -> BUNDLE_HASH_MISMATCH
+    v_envs = json.loads(base_entries["artifacts/vault_ir.json"].decode("utf-8"))
+    v_envs[0]["payload"]["header"][MANIFEST_SHA_KEY] = "0" * 64
+    tampered_hdr_zip = _signed_bundle(
+        tmp_path / "bad_hdr.opendv.zip",
+        entries={**base_entries, "artifacts/vault_ir.json": dumps_jcs_bytes(v_envs) + b"\n"},
+    )
+    dst_hdr, _, dst_hdr_rt = _make_bundle_env(tmp_path / "dst_hdr")
+    with pytest.raises(OpenDVError) as exc_hdr:
+        import_project_bundle(dst_hdr, dst_hdr_rt, tampered_hdr_zip, secret_store=_LocalSecretStore())
+    assert exc_hdr.value.error_code == ErrorCode.BUNDLE_HASH_MISMATCH
+
+    # 3. Nesting depth > 64 in blob shard -> ARCHIVE_SECURITY_VIOLATION
+    deep_blob = b'{"entity_key":"k","entity_kind":"hub","entity_sha256":"' + (b"0" * 64) + b'","jcs_json":' + (b"{" * 64) + b'"a":1' + (b"}" * 64) + b"}\n"
+    deep_zip = _signed_bundle(
+        tmp_path / "deep_blob.opendv.zip",
+        entries={**base_entries, first_blob: deep_blob},
+    )
+    with pytest.raises(OpenDVError) as exc_deep:
+        inspect_and_verify_archive(deep_zip)
+    assert exc_deep.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+
+    # 4. Line > 4 MiB in blob shard (ZIP_STORED so ratio guard doesn't fire first) -> 413
+    oversize_line = (
+        b'{"entity_key":"k","entity_kind":"hub","entity_sha256":"'
+        + (b"0" * 64)
+        + b'","jcs_json":{"p":"'
+        + (b"x" * MAX_JSONL_LINE_BYTES)
+        + b'"}}\n'
+    )
+    over_entries = {**base_entries, first_blob: oversize_line}
+    over_zip = tmp_path / "over_4mb_blob.opendv.zip"
+    over_manifest_entries: dict[str, BundleEntryDigest] = {}
+    with zipfile.ZipFile(over_zip, "w") as zf:
+        for name, raw in sorted(over_entries.items()):
+            zf.writestr(name, raw, compress_type=zipfile.ZIP_STORED)
+            over_manifest_entries[name] = BundleEntryDigest(
+                sha256=hashlib.sha256(raw).hexdigest(),
+                uncompressed_bytes=len(raw),
+            )
+        over_m = BundleManifest(
+            bundle_version="2.0",
+            mode="core_project_state",
+            project_id="am-ibor-2026",
+            created_at=datetime.now(tz=UTC).isoformat(),
+            source_os="posix",
+            entries=over_manifest_entries,
+        )
+        zf.writestr(
+            "manifest.json",
+            dumps_jcs_bytes(over_m.model_dump(mode="json")) + b"\n",
+            compress_type=zipfile.ZIP_DEFLATED,
+        )
+    with pytest.raises(OpenDVError) as exc_over:
+        inspect_and_verify_archive(over_zip)
+    assert exc_over.value.error_code == ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED
+
+    # 5. Non-.jsonl entry under artifacts/blobs/ -> ARCHIVE_SECURITY_VIOLATION
+    bad_ext_zip = _signed_bundle(
+        tmp_path / "bad_ext.opendv.zip",
+        entries={**base_entries, "artifacts/blobs/evil.json": b"{}\n"},
+    )
+    with pytest.raises(OpenDVError) as exc_ext:
+        inspect_and_verify_archive(bad_ext_zip)
+    assert exc_ext.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+
+    # 6. Internal runtime_draft_ir inside blob shard -> ARCHIVE_SECURITY_VIOLATION
+    rt_bytes = dumps_jcs_bytes({"x": 1})
+    rt_line = dumps_jcs_bytes(
+        {
+            "entity_key": "k",
+            "entity_kind": "runtime_draft_ir",
+            "entity_sha256": hashlib.sha256(rt_bytes).hexdigest(),
+            "jcs_json": {"x": 1},
+        }
+    ) + b"\n"
+    rt_zip = _signed_bundle(
+        tmp_path / "rt_kind.opendv.zip",
+        entries={**base_entries, first_blob: rt_line},
+    )
+    with pytest.raises(OpenDVError) as exc_rt:
+        inspect_and_verify_archive(rt_zip)
+    assert exc_rt.value.error_code == ErrorCode.ARCHIVE_SECURITY_VIOLATION
+
+
+def test_streaming_export_verify_import_bounded_heap_tracemalloc(tmp_path: Path) -> None:
+    """Multi-thousand-leaf archive streams export -> Pass-1 verify -> Pass-2 import within <= 32 MiB peak heap."""
+    import tracemalloc
+
+    from opendv.models.sources import ColumnProfile
+
+    src_svc, _, src_rt = _make_bundle_env(tmp_path / "src_heap")
+    _seed_project(src_svc)
+    pid = "am-ibor-2026"
+    view = src_svc.get_project_view(pid)
+    # 2,500 table_profile leaves (~6 MiB+ decoded JSONL across blob shards)
+    tables = [
+        TableProfile(
+            table_id=f"src_db:t_{i:04d}",
+            table_name=f"t_{i:04d}",
+            row_count_est=100,
+            cluster_id=f"cluster_{i // 25:03d}",
+            columns=[
+                ColumnProfile(
+                    col_name=f"col_{j}",
+                    sql_type="VARCHAR",
+                    nullable=(j != 0),
+                    is_pk=(j == 0),
+                    pk_ord=(1 if j == 0 else None),
+                    null_ratio=0.0,
+                    distinct_count_est=100,
+                    sample_values=[f"val_{i}_{j}_{'p' * 24}"],
+                )
+                for j in range(6)
+            ],
+        )
+        for i in range(2500)
+    ]
+    prof = SourceProfile(
+        source_id="src_db", schema_fingerprint="fp-2500", table_count=len(tables), tables=tables
+    )
+    prof_payload = prof.model_dump(mode="json")
+    src_svc.commit_changeset(
+        ProjectChangeSet(
+            project_id=pid,
+            required_lease_epoch=view.lease_fence_epoch,
+            artifact_writes=[
+                ArtifactWriteOp(
+                    revision_id="prof-2500",
+                    kind=ArtifactKind.SOURCE_PROFILE,
+                    key="src_db",
+                    wave_id="wave-1",
+                    content_sha256=sha256_jcs(prof_payload),
+                    payload=prof_payload,
+                    metadata=RevisionMetadata(actor="human", reason="2500 tables"),
+                )
+            ],
+        )
+    )
+    del tables, prof, prof_payload
+
+    out_zip = tmp_path / "heap_2500.core.opendv.zip"
+    dst_home = tmp_path / "dst_heap"
+    dst_svc, _, dst_rt = _make_bundle_env(dst_home)
+    secrets = _LocalSecretStore({"DATABRICKS_TOKEN": "tok-123"})
+
+    tracemalloc.start()
+    try:
+        tracemalloc.reset_peak()
+        export_project_bundle(src_svc, src_rt, pid, out_zip)
+        _, exp_peak = tracemalloc.get_traced_memory()
+
+        tracemalloc.reset_peak()
+        verified = inspect_and_verify_archive(out_zip)
+        _, ver_peak = tracemalloc.get_traced_memory()
+
+        tracemalloc.reset_peak()
+        import_project_bundle(dst_svc, dst_rt, out_zip, secret_store=secrets)
+        _, imp_peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    limit_bytes = 32 * 1024 * 1024
+    assert exp_peak <= limit_bytes, f"export peak {exp_peak} > 32 MiB"
+    assert ver_peak <= limit_bytes, f"verify peak {ver_peak} > 32 MiB"
+    assert imp_peak <= limit_bytes, f"import peak {imp_peak} > 32 MiB"
+    assert len(verified.verified_blob_kinds) >= 2500
+    assert dst_svc.verify_project(pid).ok is True
+
+
+def test_streaming_jsonl_dedup_unclustered_overlap_mixed_clusters_and_policy_gates(
+    tmp_path: Path,
+) -> None:
+    """Verify JSONL (sha, ekind) dedup, unclustered overlap forwarding, mixed cluster_id, and _policies gates."""
+    import sqlite3
+
+    from opendv.models.merkle import MerkleArtifactManifest
+    from opendv.models.modeling_preferences import PkContainmentOverlap
+    from opendv.models.sources import ColumnProfile
+    from opendv.project.core._policies import validate_and_normalize_artifact_op
+
+    # 1. _policies.py gates: non-decomposable kind and disallowed leaf kind fail closed
+    bad_non_decomp = MerkleArtifactManifest(
+        envelope_version="merkle_v1",
+        artifact_kind=ArtifactKind.MOUNTED_CONTRACT,
+        header={"logical_content_sha256": "a" * 64, "manifest_sha256": "b" * 64},
+        sorted_leaves={},
+    ).model_dump(mode="json")
+    with pytest.raises(OpenDVError) as exc_nd:
+        validate_and_normalize_artifact_op(
+            ArtifactWriteOp(
+                revision_id="rev-nd",
+                kind=ArtifactKind.MOUNTED_CONTRACT,
+                key="k",
+                wave_id="wave-1",
+                content_sha256="a" * 64,
+                payload=bad_non_decomp,
+                metadata=RevisionMetadata(actor="human", reason="bad"),
+            )
+        )
+    assert exc_nd.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+
+    bad_leaf_manifest = MerkleArtifactManifest(
+        envelope_version="merkle_v1",
+        artifact_kind=ArtifactKind.SOURCE_PROFILE,
+        header={"logical_content_sha256": "a" * 64, "manifest_sha256": "b" * 64},
+        sorted_leaves={"hub": {"hub_evil": "c" * 64}},
+    ).model_dump(mode="json")
+    with pytest.raises(OpenDVError) as exc_bl:
+        validate_and_normalize_artifact_op(
+            ArtifactWriteOp(
+                revision_id="rev-bl",
+                kind=ArtifactKind.SOURCE_PROFILE,
+                key="src",
+                wave_id="wave-1",
+                content_sha256="a" * 64,
+                payload=bad_leaf_manifest,
+                metadata=RevisionMetadata(actor="human", reason="bad"),
+            )
+        )
+    assert exc_bl.value.error_code == ErrorCode.SYNTAX_INVALID_ARGUMENT
+
+    # 2. Unclustered Merkle SourceProfile with table_overlap_slice merges 2 schema-disjoint 12-table groups
+    def _tbl(tid: str, tname: str, prefix: str, cluster_id: str | None = None) -> TableProfile:
+        return TableProfile(
+            table_id=tid,
+            table_name=tname,
+            row_count_est=10,
+            cluster_id=cluster_id,
+            columns=[
+                ColumnProfile(
+                    col_name=f"{prefix}_{j}",
+                    sql_type="TEXT",
+                    nullable=(j != 0),
+                    is_pk=(j == 0),
+                    pk_ord=(1 if j == 0 else None),
+                    null_ratio=0.0,
+                    distinct_count_est=10,
+                )
+                for j in range(5)
+            ],
+        )
+
+    src_svc, _, src_rt = _make_bundle_env(tmp_path / "src_ov")
+    _seed_project(src_svc)
+    pid = "am-ibor-2026"
+    view = src_svc.get_project_view(pid)
+    ov_tables = [
+        *(_tbl(f"src_db:a_{i:02d}", f"a_{i:02d}", "alpha") for i in range(12)),
+        *(_tbl(f"src_db:b_{i:02d}", f"b_{i:02d}", "bravo") for i in range(12)),
+    ]
+    ov_prof = SourceProfile(
+        source_id="src_db",
+        schema_fingerprint="fp-ov",
+        table_count=len(ov_tables),
+        tables=ov_tables,
+        pk_containment_overlaps=[
+            PkContainmentOverlap(
+                left_source_id="src_db",
+                left_table_id="src_db:a_00",
+                left_col="alpha_0",
+                right_source_id="src_db",
+                right_table_id="src_db:b_00",
+                right_col="bravo_0",
+                overlap_ratio=0.95,
+                compared_hashes=10,
+                confidence_tier="HIGH",
+            )
+        ],
+    )
+    ov_payload = ov_prof.model_dump(mode="json")
+    src_svc.commit_changeset(
+        ProjectChangeSet(
+            project_id=pid,
+            required_lease_epoch=view.lease_fence_epoch,
+            artifact_writes=[
+                ArtifactWriteOp(
+                    revision_id="prof-ov",
+                    kind=ArtifactKind.SOURCE_PROFILE,
+                    key="src_db",
+                    wave_id="wave-1",
+                    content_sha256=sha256_jcs(ov_payload),
+                    payload=ov_payload,
+                    metadata=RevisionMetadata(actor="human", reason="overlap"),
+                )
+            ],
+        )
+    )
+    base_zip = tmp_path / "ov_base.opendv.zip"
+    export_project_bundle(src_svc, src_rt, pid, base_zip)
+
+    # Duplicate every table_profile line into a second shard and re-sign manifest
+    with zipfile.ZipFile(base_zip, "r") as zf:
+        raw_entries = {n: zf.read(n) for n in zf.namelist() if n != "manifest.json"}
+    tp_shard = next(n for n in sorted(raw_entries) if n.startswith("artifacts/blobs/table_profile_"))
+    dup_entries = {**raw_entries, "artifacts/blobs/table_profile_dup_001.jsonl": raw_entries[tp_shard]}
+    dup_zip = _signed_bundle(tmp_path / "ov_dup.opendv.zip", entries=dup_entries)
+
+    dst_home = tmp_path / "dst_ov"
+    dst_svc, _, dst_rt = _make_bundle_env(dst_home)
+    import_project_bundle(
+        dst_svc, dst_rt, dup_zip, secret_store=_LocalSecretStore({"DATABRICKS_TOKEN": "tok-123"})
+    )
+    with sqlite3.connect(dst_home / "projects" / pid / "project.sqlite") as conn:
+        idx_rows = json.loads(
+            conn.execute(
+                "SELECT tables_index_json FROM sources WHERE source_id = 'src_db'"
+            ).fetchone()[0]
+        )
+    assert len(idx_rows) == 24
+    assert len({r["table_id"] for r in idx_rows}) == 24
+    # Overlap edge merges both 12-table groups into a single 24-table cluster
+    assert len({r["cluster_id"] for r in idx_rows}) == 1
+
+    # 3. Non-Merkle mixed clustered + unclustered profile preserves per-table cluster_id
+    from opendv.service.bundles._importer_helpers import build_sources_and_readiness
+
+    mixed_prof = SourceProfile(
+        source_id="src_db",
+        schema_fingerprint="fp-mixed",
+        table_count=2,
+        tables=[
+            _tbl("src_db:m1", "m1", "mx", cluster_id="cluster_custom_7"),
+            _tbl("src_db:m2", "m2", "my", cluster_id=None),
+        ],
+    )
+    from opendv.models.project import BundleProjectSnapshot
+
+    snap = BundleProjectSnapshot(
+        project_id=pid,
+        domain_namespace="asset_management",
+        settings_snapshot=ProjectSettingsSnapshot(),
+        sources=list(src_svc.get_project_view(pid).sources),
+        revision_keys=[],
+    )
+    pre_mixed = prevalidate_bundle_entries(
+        {
+            "artifacts/source_profiles.json": dumps_jcs_bytes(
+                [
+                    ArtifactEnvelope(
+                        revision_id="prof-mixed",
+                        kind=ArtifactKind.SOURCE_PROFILE,
+                        key="src_db",
+                        wave_id="wave-1",
+                        content_sha256=sha256_jcs(mixed_prof.model_dump(mode="json")),
+                        payload=mixed_prof.model_dump(mode="json"),
+                        metadata=RevisionMetadata(actor="human", reason="mixed"),
+                        created_at=datetime.now(tz=UTC).isoformat(),
+                        is_active=True,
+                    ).model_dump(mode="json")
+                ]
+            )
+            + b"\n"
+        },
+        pid,
+        pid,
+    )
+    s_muts, _, _, _ = build_sources_and_readiness(
+        snap, pre_mixed, tmp_path / "empty_staging", _LocalSecretStore({"DATABRICKS_TOKEN": "tok-123"})
+    )
+    src_db_mut = next(m for m in s_muts if m.source_id == "src_db")
+    by_tid = {r["table_id"]: r["cluster_id"] for r in (src_db_mut.tables_index or [])}
+    assert by_tid["src_db:m1"] == "cluster_custom_7"
+    assert by_tid["src_db:m2"] != ""
+

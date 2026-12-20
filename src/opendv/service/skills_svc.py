@@ -30,7 +30,7 @@ _TARGET_SUBDIRS: dict[SkillExportTarget, tuple[str, ...]] = {
 
 
 def list_bundled_skills() -> list[dict[str, Any]]:
-    """List metadata for all 7 bundled public skills."""
+    """List metadata for all 8 bundled public skills."""
     return list_public_skills()
 
 

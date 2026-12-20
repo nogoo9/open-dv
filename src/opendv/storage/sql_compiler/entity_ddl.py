@@ -5,12 +5,20 @@ Strictly Layer 2a: imports only opendv.models, dialects, ddl_builders, and dml_b
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
+from opendv.models.conformance import EnterpriseCrosswalkContractSpec
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.project import DbtSqlDialect, EvolutionLockSpec
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.storage.dialects import assign_physical_aliases, get_dialect_profile
+from opendv.storage.sql_compiler._federation_compiler import (
+    build_logical_port_view_ddl,
+    is_local_port_owner,
+    resolve_federation_context,
+)
+from opendv.storage.sql_compiler._federation_dml import build_crosswalk_sal_dml
 from opendv.storage.sql_compiler.ddl_builders import (
     build_bronze_table_ddl,
     build_hub_ddl,
@@ -68,6 +76,8 @@ def compile_entity_scoped_sql(
     *,
     dialect: DbtSqlDialect = "duckdb",
     locks: EvolutionLockSpec | None = None,
+    crosswalk_contracts: Sequence[EnterpriseCrosswalkContractSpec] = (),
+    core_schema_override: str | None = None,
 ) -> EntityScopedSql:
     """Compile DDL and DML for a single Z0-Z4 Vault entity using deterministic aliases."""
     profile = get_dialect_profile(dialect)
@@ -79,6 +89,11 @@ def compile_entity_scoped_sql(
     aliases = assign_physical_aliases(ir, profile.target_id, locks=locks)
     hd_col_map = resolve_staging_hd_col_map(ir, max_ident_bytes=profile.max_ident_bytes)
     planned_hubs, excluded_links, excluded_sats = planned_exclusion_sets(ir)
+    fed = (
+        resolve_federation_context(ir, core_schema_override=core_schema_override)
+        if (ir.mounted_contracts or ir.logical_ports)
+        else None
+    )
 
     bronze = next((b for b in ir.bronze_tables if b.table_name == entity_name), None)
     if bronze is not None:
@@ -116,6 +131,31 @@ def compile_entity_scoped_sql(
                 scoped_ddl=_excluded_stub(entity_name, "is_planned_concept=True"),
                 scoped_dml="",
                 is_planned_excluded=True,
+            )
+        if fed is not None and hub.hub_name in fed.external_ro_hubs:
+            mc = fed.mounts_by_hub[hub.hub_name]
+            return EntityScopedSql(
+                entity_name=entity_name,
+                dialect=dialect,
+                scoped_ddl=(
+                    f"-- MOUNTED EXTERNAL_READ_ONLY: '{entity_name}' "
+                    f"owned by '{mc.upstream_project_id}'.\n"
+                ),
+                scoped_dml="",
+            )
+        if fed is not None and hub.hub_name in fed.feeder_hubs:
+            mc = fed.mounts_by_hub[hub.hub_name]
+            f_dml = build_hub_load_dml(
+                hub, ir, profile, aliases, target_schema_override=fed.hub_schemas[hub.hub_name]
+            )
+            return EntityScopedSql(
+                entity_name=entity_name,
+                dialect=dialect,
+                scoped_ddl=(
+                    f"-- MOUNTED HUB_FEEDER: '{entity_name}' "
+                    f"DDL/Zero-Keys owned by '{mc.upstream_project_id}'.\n"
+                ),
+                scoped_dml=_join_sql(f_dml),
             )
         dml_stmts = [
             *build_hub_seed_dml(hub, ir.seed_records, profile, aliases),
@@ -188,7 +228,12 @@ def compile_entity_scoped_sql(
             entity_name=entity_name,
             dialect=dialect,
             scoped_ddl=_join_sql(build_pit_bridge_ddl(pb, ir, profile, aliases)),
-            scoped_dml=_join_sql(build_pit_bridge_dml(pb, ir, ir.seed_records, profile, aliases)),
+            scoped_dml=_join_sql(
+                build_pit_bridge_dml(
+                    pb, ir, ir.seed_records, profile, aliases,
+                    core_schema_override=core_schema_override,
+                )
+            ),
         )
 
     mart = next((m for m in ir.information_marts if m.view_name == entity_name), None)
@@ -208,8 +253,44 @@ def compile_entity_scoped_sql(
         return EntityScopedSql(
             entity_name=entity_name,
             dialect=dialect,
-            scoped_ddl=_join_sql(build_mart_view_ddl(mart, ir, profile, aliases)),
+            scoped_ddl=_join_sql(
+                build_mart_view_ddl(
+                    mart, ir, profile, aliases, core_schema_override=core_schema_override
+                )
+            ),
             scoped_dml="",
+        )
+
+    if fed is not None and (lp := fed.ports_by_name.get(entity_name)) is not None:
+        if is_local_port_owner(lp, ir):
+            ddl_sql = _join_sql(
+                build_logical_port_view_ddl(
+                    lp, ir, profile, aliases, locks=locks, core_schema_override=core_schema_override
+                )
+            )
+        else:
+            ddl_sql = (
+                f"-- MOUNTED LOGICAL PORT: '{entity_name}' "
+                f"owned by '{lp.upstream_project_id}'.\n"
+            )
+        return EntityScopedSql(
+            entity_name=entity_name,
+            dialect=dialect,
+            scoped_ddl=ddl_sql,
+            scoped_dml="",
+        )
+
+    cw = next((c for c in crosswalk_contracts if c.sal_name == entity_name), None)
+    if cw is not None:
+        return EntityScopedSql(
+            entity_name=entity_name,
+            dialect=dialect,
+            scoped_ddl="",
+            scoped_dml=_join_sql(
+                build_crosswalk_sal_dml(
+                    cw, ir, profile, aliases, core_schema_override=core_schema_override
+                )
+            ),
         )
 
     raise OpenDVError(

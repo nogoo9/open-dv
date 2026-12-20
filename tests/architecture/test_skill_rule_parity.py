@@ -71,11 +71,12 @@ def test_antipattern_catalog_covers_all_emitted_src_rules() -> None:
 
 @pytest.mark.architecture
 def test_public_skills_frontmatter_and_relative_links() -> None:
-    """Assert all 7 bundled public skills exist with valid frontmatter and resolved links."""
-    assert len(PUBLIC_SKILL_NAMES) == 7
+    """Assert all 8 bundled public skills exist with valid frontmatter and resolved links."""
+    assert len(PUBLIC_SKILL_NAMES) == 8
     skills_root = REPO_ROOT / ".agents" / "skills"
     link_re = re.compile(r"\[[^\]]+\]\(([^)#]+)(?:#[^)]+)?\)")
     broken_links: list[str] = []
+    cross_skill_links: list[str] = []
 
     for skill_name in PUBLIC_SKILL_NAMES:
         skill_dir = skills_root / skill_name
@@ -97,10 +98,24 @@ def test_public_skills_frontmatter_and_relative_links() -> None:
                     broken_links.append(
                         f"{md_file.relative_to(REPO_ROOT).as_posix()} -> {target}"
                     )
+                elif resolved.is_relative_to(skills_root) and not resolved.is_relative_to(
+                    skill_dir.resolve()
+                ):
+                    cross_skill_links.append(
+                        f"{md_file.relative_to(REPO_ROOT).as_posix()} -> {target}"
+                    )
 
     assert not broken_links, f"Broken markdown links in public skills: {broken_links}"
+    assert not cross_skill_links, (
+        "Cross-skill relative links break single-skill exports; use plain backtick names: "
+        f"{cross_skill_links}"
+    )
 
     constraints_md = (skills_root / "opendv-constraints" / "SKILL.md").read_text(encoding="utf-8")
     spec = get_constraints_spec()
     missing_con = [r["rule_id"] for r in spec.rules if r["rule_id"] not in constraints_md]
     assert not missing_con, f"CON-* rules missing from opendv-constraints/SKILL.md: {missing_con}"
+
+    conformance_md = (skills_root / "opendv-conformance" / "SKILL.md").read_text(encoding="utf-8")
+    for rule_id in ("DV-CONF-001", "DV-CONF-002", "DV-CONF-003", "DV-CONF-004"):
+        assert rule_id in conformance_md, f"Missing {rule_id} in opendv-conformance/SKILL.md"

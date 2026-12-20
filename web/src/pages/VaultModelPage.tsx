@@ -1,13 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, parseProblemDetails } from "../api/client";
 import {
 	CEGAR_POLICY_DEFAULTS,
-	type CegarPolicy,
-	type HorizonActionReq,
+	type ExplainScopeResp,
 	isRunLiveStatus,
 	type ProblemDetails,
-	type WaiverSubmitReq,
 } from "../api/openapi";
+import { ExplainScopePanel } from "../components/ExplainScopePanel";
 import { LiveModelingProgressPanel } from "../components/LiveModelingProgressPanel";
 import { MilestoneNarratorBar } from "../components/MilestoneNarratorBar";
 import { ModelingStrategyDialog } from "../components/ModelingStrategyDialog";
@@ -16,7 +15,8 @@ import { SampleRowProofTab } from "../components/SampleRowProofTab";
 import { TermHint } from "../components/TermHint";
 import { VaultConstraintsTab } from "../components/VaultConstraintsTab";
 import { VaultDecisionsTab } from "../components/VaultDecisionsTab";
-import { VaultHoldCardsSection } from "../components/VaultHoldCardsSection";
+import { VaultModelHeader } from "../components/VaultModelHeader";
+import { VaultModelHoldBridge } from "../components/VaultModelHoldBanner";
 import { VaultReadinessHeader } from "../components/VaultReadinessHeader";
 import { VaultRunPreviewView } from "../components/VaultRunPreviewView";
 import { VaultScorecardTab } from "../components/VaultScorecardTab";
@@ -31,13 +31,6 @@ type VaultTab =
 	| "scorecard"
 	| "proof"
 	| "decisions";
-
-const POLICIES: readonly CegarPolicy[] = [
-	"balanced",
-	"symbolic_only",
-	"fast",
-	"strict",
-];
 
 export function VaultModelPage() {
 	const proj = useProjectStore((s) => s.activeProject);
@@ -87,8 +80,29 @@ export function VaultModelPage() {
 	const [activeDecisionCount, setActiveDecisionCount] = useState(0);
 	const [strategyOpen, setStrategyOpen] = useState(false);
 	const [busy, setBusy] = useState(false);
+	const [fullRebuild, setFullRebuild] = useState(false);
+	const [scopePreview, setScopePreview] = useState<ExplainScopeResp | null>(
+		null,
+	);
 	const [problem, setProblem] = useState<ProblemDetails | null>(null);
 	const [hintNotice, setHintNotice] = useState<string | null>(null);
+	const pidRef = useRef(pid);
+	pidRef.current = pid;
+	const prevPidRef = useRef(pid);
+
+	useEffect(() => {
+		if (prevPidRef.current !== pid) {
+			prevPidRef.current = pid;
+			setSelectedEntity(null);
+			setFullRebuild(false);
+			setScopePreview(null);
+			setProblem(null);
+			setHintNotice(null);
+			setModelLens("certified");
+			setActiveDecisionCount(0);
+			setBusy(false);
+		}
+	}, [pid]);
 
 	useEffect(() => {
 		if (!pid) return;
@@ -172,27 +186,30 @@ export function VaultModelPage() {
 
 	const buildVault = async () => {
 		if (!pid || busy) return;
+		const reqPid = pid;
 		setBusy(true);
 		setProblem(null);
 		setHintNotice(null);
 		try {
-			const run = await api.buildVault(pid, {
+			const run = await api.buildVault(reqPid, {
 				policy: activeRunPolicy,
 				real_row_proving: proj?.settings_snapshot.real_row_proving ?? true,
 				seal: false,
 				interrupts_mode: "auto",
+				full_rebuild: fullRebuild,
 				wave_id: proj?.open_wave_id ?? undefined,
 			});
+			if (pidRef.current !== reqPid) return;
 			setActiveStep6Run(run, proj?.active_ontology_rev_id ?? null);
-			void startRunSse(pid, run.run_id, "step6", {
+			void startRunSse(reqPid, run.run_id, "step6", {
 				backfillLogs: true,
 				initialLastSeq: run.last_seq,
 			});
 			announce("polite", `Started Vault synthesis run ${run.run_id}.`);
 		} catch (err) {
-			setProblem(parseProblemDetails(err));
+			if (pidRef.current === reqPid) setProblem(parseProblemDetails(err));
 		} finally {
-			setBusy(false);
+			if (pidRef.current === reqPid) setBusy(false);
 		}
 	};
 
@@ -240,73 +257,30 @@ export function VaultModelPage() {
 
 	return (
 		<div className="stack-md">
-			<div className="row-between" style={{ flexWrap: "wrap", gap: 10 }}>
-				<div>
-					<h1 className="h1-serif">Stage 3 · Vault Model &amp; Proof</h1>
-					<p className="wb-sub term-label">
-						<span>
-							Wave:{" "}
-							<span className="mono">
-								{proj.open_wave_id ?? proj.latest_sealed_wave_id ?? "wave-1"}
-							</span>
-						</span>
-						<TermHint term="wave" />
-						<span>
-							· Vault IR:{" "}
-							<span className="mono">
-								{proj.active_vault_ir_rev_id ?? "Not built"}
-							</span>
-						</span>
-						<TermHint term="vault_ir" />
-					</p>
-				</div>
-				<div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
-					<span className="term-label">
-						<select
-							className="select"
-							style={{ maxWidth: 150 }}
-							aria-label="Build Policy"
-							value={activeRunPolicy}
-							onChange={(e) =>
-								setActiveRunPolicy(e.target.value as CegarPolicy)
-							}
-						>
-							{POLICIES.map((pol) => (
-								<option key={pol} value={pol}>
-									{CEGAR_POLICY_DEFAULTS[pol].label}
-								</option>
-							))}
-						</select>
-						<TermHint term="build_policy" />
-					</span>
-					<button
-						type="button"
-						className="btn btn-sm"
-						onClick={() => setStrategyOpen(true)}
-					>
-						Modeling Strategies
-					</button>
-					<button
-						type="button"
-						className="btn btn-primary btn-sm"
-						disabled={busy}
-						onClick={() => void buildVault()}
-					>
-						{busy ? "Building..." : isStale ? "Rebuild Vault" : "Build Vault"}
-					</button>
-					<button
-						type="button"
-						className="btn btn-sm"
-						onClick={() =>
-							navigate(`/projects/${encodeURIComponent(pid)}/export`)
-						}
-					>
-						Continue to Compile &amp; Export →
-					</button>
-				</div>
-			</div>
+			<VaultModelHeader
+				project={proj}
+				activeRunPolicy={activeRunPolicy}
+				fullRebuild={fullRebuild}
+				busy={busy}
+				isStale={isStale}
+				onPolicyChange={setActiveRunPolicy}
+				onOpenStrategy={() => setStrategyOpen(true)}
+				onFullRebuildChange={setFullRebuild}
+				onBusyChange={setBusy}
+				onScope={setScopePreview}
+				onProblem={setProblem}
+				onBuildVault={() => void buildVault()}
+				onContinueExport={() =>
+					navigate(`/projects/${encodeURIComponent(pid)}/export`)
+				}
+			/>
 
 			<MilestoneNarratorBar projectId={pid} step="step6" run={activeStep6Run} />
+
+			<ExplainScopePanel
+				scope={scopePreview}
+				onDismiss={() => setScopePreview(null)}
+			/>
 
 			<LiveModelingProgressPanel />
 
@@ -365,73 +339,21 @@ export function VaultModelPage() {
 			)}
 
 			{showHoldCards && guidedView && activeStep6Run && (
-				<VaultHoldCardsSection
+				<VaultModelHoldBridge
 					projectId={pid}
 					run={activeStep6Run}
 					guidedView={guidedView}
 					busy={busy}
-					onSubmitDecision={async (answers) => {
-						setHintNotice(null);
-						const next = await api.submitVaultDecisions(
-							pid,
-							activeStep6Run.run_id,
-							{ answers },
-						);
-						setActiveStep6Run(next);
-						bumpVisibilityRefresh();
-						if (isRunLiveStatus(next.status)) {
-							void startRunSse(pid, next.run_id, "step6", {
-								backfillLogs: true,
-								initialLastSeq: 0,
-							});
-						}
-					}}
-					onSubmitHorizon={async (req: HorizonActionReq) => {
-						setHintNotice(null);
-						const next = await api.submitHorizonSteering(
-							pid,
-							activeStep6Run.run_id,
-							req,
-						);
-						setActiveStep6Run(next);
-						if (isRunLiveStatus(next.status)) {
-							void startRunSse(pid, next.run_id, "step6", {
-								backfillLogs: true,
-								initialLastSeq: 0,
-							});
-						}
-					}}
-					onSubmitWaiver={async (req: WaiverSubmitReq) => {
-						await api.submitVaultWaiver(pid, req);
-						bumpVisibilityRefresh();
-						void refreshVaultStatus(pid);
-					}}
-					onAskAiRefactor={async (card) => {
-						setProblem(null);
-						try {
-							const next = await runControlAction(
-								"step6",
-								activeStep6Run.run_id,
-								{
-									action: "hint",
-									hint: `Resolve ${card.title} without waivers.`,
-								},
-							);
-							const isPaused =
-								next.status === "HOLD_CHECKPOINTED" ||
-								next.status === "UNCERTIFIED_DRAFT";
-							const msg = isPaused
-								? `Hint queued for ${card.title}. It will apply on the next resume or rebuild without auto-resuming.`
-								: `Hint queued for ${card.title}.`;
-							setHintNotice(msg);
-							announce("polite", msg);
-						} catch (err) {
-							setProblem(parseProblemDetails(err));
-						}
-					}}
-					onNavigateStep4={() =>
-						navigate(`/projects/${encodeURIComponent(pid)}/concepts?tab=holds`)
-					}
+					isCurrentProject={() => pidRef.current === pid}
+					setActiveStep6Run={setActiveStep6Run}
+					startRunSse={startRunSse}
+					runControlAction={runControlAction}
+					bumpVisibilityRefresh={bumpVisibilityRefresh}
+					refreshVaultStatus={refreshVaultStatus}
+					setHintNotice={setHintNotice}
+					setProblem={setProblem}
+					announce={announce}
+					navigate={navigate}
 					onNavigateDecision={switchToDecision}
 				/>
 			)}
@@ -534,6 +456,7 @@ export function VaultModelPage() {
 								/>
 							) : (
 								<VaultZoneExplorerTab
+									key={pid}
 									projectId={pid}
 									selectedEntity={selectedEntity}
 									onSelectEntity={setSelectedEntity}

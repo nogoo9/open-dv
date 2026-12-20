@@ -16,7 +16,12 @@ from opendv.models.ir_kernel import execute_hash_recipe
 from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir import DecimalType
 from opendv.models.vault_ir_certified import CertifiedSatelliteSpec, CertifiedVaultIR, IRField
-from opendv.storage.prover._batch_probes import exec_statements
+from opendv.storage.prover._batch_probes import (
+    exec_bundle_ddl,
+    exec_statements,
+    q_fed,
+    resolve_fed,
+)
 from opendv.storage.prover._row_insert import insert_rows_duckdb, seed_pass1_hub_rows_from_edges
 from opendv.storage.prover.edge_batches import _table_eq_hints
 from opendv.storage.sql_compiler._ddl_common import planned_exclusion_sets, qualify_name
@@ -30,7 +35,7 @@ _Rows = Mapping[str, Sequence[Mapping[str, Any]]] | None
 
 
 def open_duckdb_conn(
-    *, memory_limit: str = "512MB", threads: int = 2
+    *, memory_limit: str = "1GB", threads: int = 2
 ) -> duckdb.DuckDBPyConnection:
     """Open an isolated, configuration-locked :memory: DuckDB connection."""
     return duckdb.connect(
@@ -121,7 +126,7 @@ def run_vault_batch(
 ) -> None:
     """Create vault DDL (optional), insert Bronze rows, and execute DML statements."""
     if init_ddl:
-        exec_statements(conn, b.ddl_statements)
+        exec_bundle_ddl(conn, b)
     for bt in ir.bronze_tables:
         if rs := (rows.get(bt.source_table_id) or rows.get(bt.table_name)):
             insert_rows_duckdb(
@@ -153,13 +158,13 @@ def _snap(
         *((m.view_name, m.zone_id, (), "") for m in ir.information_marts
           if m.view_kind == "CURRENT" and m.root_entity not in ph),
     ))
-    out: _Snap = {}
+    out, fed = _Snap(), resolve_fed(ir)
     for name, zone, parts, ord_s in tgts:
         q = (
             f" QUALIFY ROW_NUMBER() OVER (PARTITION BY {', '.join(_q(c) for c in parts)}"
             f" ORDER BY {ord_s}) = 1" if norm and parts else ""
         )
-        _, rows = _qrows(conn, f"SELECT * FROM {qualify_name(zone, name, al)}{q}", norm)
+        _, rows = _qrows(conn, f"SELECT * FROM {q_fed(zone, name, al, ir, fed)}{q}", norm)
         out[name] = sorted(tuple(_norm(v) for v in r) for r in rows)
     return out, z2
 

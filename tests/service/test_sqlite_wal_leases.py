@@ -493,12 +493,13 @@ def test_sqlite_run_events_pagination_pruning_and_agent_ports(tmp_path: Path) ->
     assert [e.seq for e in page2.events] == [3]
     assert page2.next_since_seq is None
 
-    # 10,000-row retention pruned at 100-row intervals (seq > 10_000 and seq % 100 == 0)
+    # 10,000-row retention pruned at 100-row intervals (seq > 10_000 and seq % 100 == 0),
+    # while exempting milestone STAGE_UPDATE / RUN_COMPLETED / RUN_FAILED events.
     base_ev = RunStreamEvent(
         seq=1,
         run_id="run-prune",
         ts="2026-01-01T00:00:00Z",
-        event_type="STAGE_UPDATE",
+        event_type="TEXT_DELTA",
         step="step6",
         payload={},
     )
@@ -511,7 +512,7 @@ def test_sqlite_run_events_pagination_pruning_and_agent_ports(tmp_path: Path) ->
                 "run-prune",
                 s,
                 "2026-01-01T00:00:00Z",
-                "STAGE_UPDATE",
+                "TEXT_DELTA",
                 "step6",
                 base_ev.model_copy(update={"seq": s}).model_dump_json(),
             )

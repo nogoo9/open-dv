@@ -213,6 +213,14 @@ export function LiveModelingProgressPanel() {
 		matchedProgress?.decisionOverflowDropped ??
 		latestTelemetry?.decision_overflow_dropped ??
 		0;
+	const droppedDecisionIds =
+		matchedProgress?.droppedDecisionIds ??
+		latestTelemetry?.dropped_decision_ids ??
+		[];
+	const deltaPlan =
+		matchedProgress?.deltaSynthesisPlan ??
+		latestTelemetry?.delta_synthesis_plan ??
+		null;
 
 	const recentItems = (matchedProgress?.recentItems ?? []).slice(
 		-MODELING_RECENT_ITEMS_CAP,
@@ -385,16 +393,48 @@ export function LiveModelingProgressPanel() {
 						</div>
 					)}
 
-					{decisionOverflowDropped > 0 && (
+					{(decisionOverflowDropped > 0 || droppedDecisionIds.length > 0) && (
 						<output className="banner banner-warn">
 							<strong>Decision context cap reached:</strong>{" "}
-							{decisionOverflowDropped} older steward{" "}
-							{decisionOverflowDropped === 1
+							{Math.max(decisionOverflowDropped, droppedDecisionIds.length)}{" "}
+							older steward{" "}
+							{Math.max(decisionOverflowDropped, droppedDecisionIds.length) ===
+							1
 								? "decision was"
 								: "decisions were"}{" "}
 							omitted from the agent prompt due to the 1,500-token decision
-							budget.
+							budget
+							{droppedDecisionIds.length > 0
+								? ` (${droppedDecisionIds.slice(0, 5).join(", ")}${droppedDecisionIds.length > 5 ? ", …" : ""})`
+								: ""}
+							.
 						</output>
+					)}
+
+					{deltaPlan && (
+						<section
+							className="row"
+							style={{ flexWrap: "wrap", gap: 6 }}
+							aria-label="Delta Synthesis Plan Summary"
+						>
+							<span className="pill pill-sal mono">
+								Delta Reused:{" "}
+								{(deltaPlan.carried_forward_entity_names ?? []).length} entities
+							</span>
+							<span className="pill pill-warn mono">
+								Re-synthesized: {(deltaPlan.dirty_table_ids ?? []).length}{" "}
+								tables / {(deltaPlan.dirty_entity_names ?? []).length} entities
+							</span>
+							{(deltaPlan.invalidated_z3_names ?? []).length > 0 && (
+								<span className="pill mono">
+									Invalidated Z3:{" "}
+									{(deltaPlan.invalidated_z3_names ?? []).length}
+								</span>
+							)}
+							{deltaPlan.full_rebuild && (
+								<span className="pill pill-err">Full Rebuild</span>
+							)}
+						</section>
 					)}
 
 					{(recentItems.length > 0 || overflowCount > 0) && (

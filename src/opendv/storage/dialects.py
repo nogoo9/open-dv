@@ -280,6 +280,19 @@ def assign_physical_aliases(
         ),
         *((ir.wave_number, m.zone_id, m.view_name) for m in ir.information_marts),
     ]
+    if ir.mounted_contracts or ir.logical_ports:
+        local_hub_names = {h.hub_name for h in ir.hubs}
+        for mc in ir.mounted_contracts:
+            if (mc.hub_contract is not None or mc.entity_name.startswith("hub_")) and (
+                mc.entity_name not in local_hub_names
+            ):
+                entities.append((ir.wave_number, "Z2", mc.entity_name))
+            exp_ports = mc.hub_contract.exported_ports if mc.hub_contract else ()
+            for lp in (*mc.logical_ports, *exp_ports):
+                entities.append((ir.wave_number, "Z3", lp.port_view_name))
+        for lp in ir.logical_ports:
+            entities.append((ir.wave_number, "Z3", lp.port_view_name))
+    entities = list(dict.fromkeys(entities))
     entities.sort(key=lambda item: (item[0], item[1], item[2]))
     for _, _, logical_name in entities:
         if "." in logical_name:

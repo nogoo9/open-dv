@@ -6,7 +6,7 @@ This reference defines the plain-English vocabulary, Graph A schema objects, gro
 
 Open-DV separates user-facing workflow stages from internal pipeline steps, Stage-2 discovery phases, and wave lifecycle states.
 
-| Term | Scope | Meaning in Open-DV v2.2.0 |
+| Term | Scope | Meaning in Open-DV v2.4.0 |
 | :--- | :--- | :--- |
 | Stage 1 to Stage 4 | Web Workbench UI | User-facing workflow: Stage 1 Setup, Stage 2 Concepts, Stage 3 Vault, Stage 4 Export. |
 | Step 1 to Step 7 | Internal Engine / Docs | Internal service pipeline phases (for example Step 4 Discovery, Step 5 Explorer, Step 6 Modeling, Step 7 Storage Emitters). |
@@ -18,7 +18,7 @@ Open-DV separates user-facing workflow stages from internal pipeline steps, Stag
 | Wave-2 (`Wave N+1`) | Additive Schema Evolution | Subsequent wave auto-opened after a wave is sealed; requires non-destructive changes (`sat_*_ext_*`, `CAST(NULL AS ...)` projections, `sal_*`). |
 
 - **Graph A** (`GraphAOntology`): Business-semantic model committed in Stage 2 before physical SQL DDL or Data Vault tables exist in Stage 3 (`Graph C` / `CertifiedVaultIR`).
-- **Two-Layer Storage**: Durable revisions, waves, and `23` `ArtifactKind` items live in `project.sqlite`; transient job leases, logs, and `RUNTIME_USER_VERSION = 5` coordination tables (`24` `RuntimeCoordinationStore` methods) live in `.runtime/runtime.sqlite`.
+- **Two-Layer Storage**: Durable revisions, waves, and `25` `ArtifactKind` items live in `project.sqlite`; transient job leases, logs, and `RUNTIME_USER_VERSION = 6` coordination tables (`27` `RuntimeCoordinationStore` methods) live in `.runtime/runtime.sqlite`.
 - **Anti-Pattern Codes**: Synchronous Stage-2 and Mode-1 checks enforce `ONT-AP-001..006` (keyless concepts, single-source silo concepts, low-cardinality splits, radial starbursts, and `CQ2Onto` competency coverage `ONT-AP-006`); Stage-3 Gate `V6b` enforces `ONT-AP-001..006` plus `DV-AP-001..012` (`balanced` blocks `DV-AP-001, 003, 009, 010, 011`).
 
 ## 2. Core Graph A Objects and Fields

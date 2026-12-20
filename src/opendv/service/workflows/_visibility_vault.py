@@ -23,15 +23,47 @@ from opendv.service.workflows._visibility_freshness import (
     build_page_meta,
     prepare_vault_read_context,
 )
+from opendv.service.workflows._visibility_vault_lod import (
+    build_lod_edges,
+    compute_entity_in_degrees,
+    lod_neighborhood_hops,
+    select_default_lod_center,
+)
 from opendv.storage.dialects import lower_logical_type
 from opendv.storage.sql_compiler.entity_ddl import compile_entity_scoped_sql
 
 _VALID_DIALECTS: frozenset[str] = frozenset(get_args(DbtSqlDialect))
 
 
-def _ir_dict_summaries(ir_payload: Mapping[str, Any], wave_number: int) -> list[VaultEntitySummary]:
+def _mounted_info_by_entity(ir_payload: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """Index mounted_contracts by entity_name and exported port_view_name."""
+    info: dict[str, dict[str, Any]] = {}
+    for mc in ir_payload.get("mounted_contracts") or ():
+        if not isinstance(mc, Mapping):
+            continue
+        ent = str(mc.get("entity_name") or "")
+        meta = {
+            "mount_role": mc.get("mount_role"),
+            "upstream_project_id": mc.get("upstream_project_id"),
+            "upstream_wave_number": mc.get("upstream_wave_number"),
+        }
+        if ent:
+            info[ent] = meta
+        for lp in mc.get("logical_ports") or ():
+            if isinstance(lp, Mapping) and lp.get("port_view_name"):
+                info[str(lp["port_view_name"])] = meta
+    return info
+
+
+def _ir_dict_summaries(
+    ir_payload: Mapping[str, Any],
+    wave_number: int,
+    deg_map: Mapping[str, int] | None = None,
+) -> list[VaultEntitySummary]:
     """Build lightweight VaultEntitySummary rows from raw IR dict (zero full-IR validation)."""
     out: list[VaultEntitySummary] = []
+    degs = deg_map or {}
+    mounted_map = _mounted_info_by_entity(ir_payload)
     planned_hubs = {
         str(h.get("hub_name") or "")
         for h in (ir_payload.get("hubs") or ())
@@ -50,6 +82,7 @@ def _ir_dict_summaries(ir_payload: Mapping[str, Any], wave_number: int) -> list[
                 zone="Z0",
                 dv_role="bronze",
                 col_count=len(cols),
+                deg_in=degs.get(name, 0),
                 is_pii=any(isinstance(c, Mapping) and c.get("is_pii") for c in cols),
                 wave_tag=w_tag,
                 plain_summary=f"Raw landed snapshot for {safe_entity_label(name)}.",
@@ -65,6 +98,7 @@ def _ir_dict_summaries(ir_payload: Mapping[str, Any], wave_number: int) -> list[
                 zone="Z0",
                 dv_role="ref",
                 col_count=2,
+                deg_in=degs.get(name, 0),
                 is_pii=False,
                 wave_tag=w_tag,
                 plain_summary=f"Reference lookup codes for {safe_entity_label(name)}.",
@@ -81,6 +115,7 @@ def _ir_dict_summaries(ir_payload: Mapping[str, Any], wave_number: int) -> list[
                 zone="Z1",
                 dv_role="staging",
                 col_count=len(proj) + len(s.get("hash_recipes") or []),
+                deg_in=degs.get(name, 0),
                 is_pii=any(isinstance(c, Mapping) and c.get("is_pii") for c in proj),
                 wave_tag=w_tag,
                 plain_summary=(
@@ -94,16 +129,21 @@ def _ir_dict_summaries(ir_payload: Mapping[str, Any], wave_number: int) -> list[
         name = str(h.get("hub_name") or "")
         cols = h.get("columns") or []
         is_planned = bool(h.get("is_planned_concept"))
+        m_meta = mounted_map.get(name)
         out.append(
             VaultEntitySummary(
                 entity_name=name,
                 zone="Z2",
                 dv_role="hub",
                 col_count=len(cols),
+                deg_in=degs.get(name, 0),
                 is_pii=any(isinstance(c, Mapping) and c.get("is_pii") for c in cols),
                 is_planned_concept=is_planned,
                 wave_tag=w_tag,
                 plain_summary=f"Core business key anchor for {safe_entity_label(name)}.",
+                mount_role=m_meta.get("mount_role") if m_meta else None,
+                upstream_project_id=m_meta.get("upstream_project_id") if m_meta else None,
+                upstream_wave_number=m_meta.get("upstream_wave_number") if m_meta else None,
             )
         )
     for lk in ir_payload.get("links") or ():
@@ -122,6 +162,7 @@ def _ir_dict_summaries(ir_payload: Mapping[str, Any], wave_number: int) -> list[
                 zone=lk.get("zone_id") or "Z2",
                 dv_role=role,
                 col_count=len(cols),
+                deg_in=degs.get(name, 0),
                 is_pii=any(isinstance(c, Mapping) and c.get("is_pii") for c in cols),
                 is_planned_concept=is_planned,
                 wave_tag=w_tag,
@@ -143,6 +184,7 @@ def _ir_dict_summaries(ir_payload: Mapping[str, Any], wave_number: int) -> list[
                 dv_role=role,
                 parent_or_hub=parent or None,
                 col_count=len(cols),
+                deg_in=degs.get(name, 0),
                 is_pii=(role == "sat_pii")
                 or any(isinstance(c, Mapping) and c.get("is_pii") for c in cols),
                 is_planned_concept=is_planned,
@@ -165,6 +207,7 @@ def _ir_dict_summaries(ir_payload: Mapping[str, Any], wave_number: int) -> list[
                 dv_role=resolve_dv_entity_role(bv),
                 parent_or_hub=parent or None,
                 col_count=len(cols),
+                deg_in=degs.get(name, 0),
                 is_pii=any(isinstance(c, Mapping) and c.get("is_pii") for c in cols),
                 is_planned_concept=(parent in planned_hubs),
                 wave_tag=w_tag,
@@ -185,6 +228,7 @@ def _ir_dict_summaries(ir_payload: Mapping[str, Any], wave_number: int) -> list[
                 dv_role=resolve_dv_entity_role(pb),
                 parent_or_hub=root or None,
                 col_count=len(pb.get("grain_cols") or []) + len(pb.get("traversed_hk_cols") or []),
+                deg_in=degs.get(name, 0),
                 is_pii=False,
                 is_planned_concept=(root in planned_hubs),
                 wave_tag=w_tag,
@@ -204,6 +248,7 @@ def _ir_dict_summaries(ir_payload: Mapping[str, Any], wave_number: int) -> list[
                 dv_role="mart_view",
                 parent_or_hub=root or None,
                 col_count=len(cols),
+                deg_in=degs.get(name, 0),
                 is_pii=any(isinstance(c, Mapping) and c.get("is_pii") for c in cols),
                 is_planned_concept=(root in planned_hubs),
                 wave_tag=w_tag,
@@ -223,6 +268,8 @@ def list_vault_entities(
     cluster: str | None = None,
     q: str | None = None,
     wave_only: bool = False,
+    lod_center: str | None = None,
+    lod_hops: int = 1,
     limit: int = 50,
     offset: int = 0,
 ) -> VaultEntitiesPageResp:
@@ -231,8 +278,16 @@ def list_vault_entities(
         project_service, project_id, wave_id=wave_id, limit=limit, offset=offset
     )
     assert isinstance(ir_env.payload, dict)
+    center_clean = (lod_center or "").strip()
+    hop_dist = (
+        lod_neighborhood_hops(ir_env.payload, center_clean, lod_hops)
+        if center_clean
+        else None
+    )
     wave_num = int(ir_env.payload.get("wave_number") or 1)
-    entries = _ir_dict_summaries(ir_env.payload, wave_num)
+    deg_map = compute_entity_in_degrees(ir_env.payload)
+    entries = _ir_dict_summaries(ir_env.payload, wave_num, deg_map=deg_map)
+    default_center = select_default_lod_center(entries)
 
     delta_added: set[str] = set()
     delta_raw = ir_env.payload.get("wave_delta")
@@ -247,6 +302,8 @@ def list_vault_entities(
     for item in entries:
         facets["zone"][item.zone] = facets["zone"].get(item.zone, 0) + 1
         facets["dv_role"][item.dv_role] = facets["dv_role"].get(item.dv_role, 0) + 1
+        if hop_dist is not None and item.entity_name not in hop_dist:
+            continue
         if zone and item.zone != zone.upper():
             continue
         if role and item.dv_role != role.lower():
@@ -268,8 +325,22 @@ def list_vault_entities(
             continue
         filtered.append(item)
 
+    if hop_dist is not None:
+        filtered.sort(key=lambda item: (hop_dist[item.entity_name], item.entity_name))
+
     page_meta, sliced = build_page_meta(filtered, limit=eff_limit, offset=eff_offset, facets=facets)
-    return VaultEntitiesPageResp(freshness=freshness, page=page_meta, items=sliced)
+    lod_edges = (
+        build_lod_edges(ir_env.payload, {item.entity_name for item in sliced})
+        if center_clean and len(sliced) <= 150
+        else []
+    )
+    return VaultEntitiesPageResp(
+        freshness=freshness,
+        page=page_meta,
+        items=sliced,
+        default_lod_center=default_center,
+        lod_edges=lod_edges,
+    )
 
 
 def _entity_ir_details(
@@ -377,6 +448,15 @@ def _entity_ir_details(
                 for g in pb.grain_cols
             ]
             return cols, sorted(neighbors), pb.model_dump(mode="json")
+    for bv in ir.business_rule_sats:
+        if bv.sat_name == entity_name:
+            neighbors.add(bv.parent_name)
+            neighbors.update(inp.entity_name for inp in bv.inputs)
+            return (
+                _cols_from_ir_fields(bv.columns, "computed"),
+                sorted(neighbors),
+                bv.model_dump(mode="json"),
+            )
     for m in ir.information_marts:
         if m.view_name == entity_name:
             neighbors.add(m.root_entity)

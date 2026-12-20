@@ -30,7 +30,12 @@ from opendv.models.wire_dtos_visibility import (
     SampleRowAnnotation,
     SampleRowLineageLink,
 )
-from opendv.storage.prover._batch_probes import exec_statements
+from opendv.storage.prover._batch_probes import (
+    exec_bundle_ddl,
+    exec_statements,
+    q_fed,
+    resolve_fed,
+)
 from opendv.storage.prover._real_data_prover import project_pii_token_for_type
 from opendv.storage.prover._row_insert import (
     collect_downstream_cast_types,
@@ -302,17 +307,18 @@ def run_entity_sample_proof(
     pii_cols_by_entity = _collect_pii_columns_by_entity(scoped_ir, profiles)
     traces: list[SampleProofTableTrace] = []
     try:
-        exec_statements(conn, bundle.ddl_statements)
+        exec_bundle_ddl(conn, bundle)
         for b in bronze_tables:
             b_rows = synth_rows_by_tid.get(b.source_table_id, ())
             if b_rows:
                 b_full = qualify_name("Z0", b.table_name, bundle.physical_aliases)
                 insert_rows_duckdb(conn, b_full, [c.name for c in b.columns], b_rows)
         exec_statements(conn, bundle.dml_statements)
+        fed = resolve_fed(scoped_ir)
 
         for ename in selection.included_tables:
             zone, _, _ = active[ename]
-            q_name = qualify_name(zone, ename, bundle.physical_aliases)
+            q_name = q_fed(zone, ename, bundle.physical_aliases, scoped_ir, fed)
             probe = conn.sql(f"SELECT * FROM {q_name} LIMIT 0")
             cols = [str(c) for c in probe.columns]
             proj: list[str] = []

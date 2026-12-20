@@ -47,7 +47,14 @@ _ENUM_MAX_DISTINCT_RATIO: Final[float] = 0.20
 _SURROGATE_MIN_COUNT: Final[int] = 10
 _SURROGATE_MIN_RATIO: Final[float] = 0.90
 
-_CODE_TOKEN_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Z0-9][A-Z0-9_\-./+]{0,15}$")
+_CODE_TOKEN_RE: Final[re.Pattern[str]] = re.compile(
+    r"^(?:[A-Z0-9][A-Z0-9_\-./+]{0,15}|[a-z][a-z0-9_]{0,23})$"
+)
+_HEX_ID_TOKEN_RE: Final[re.Pattern[str]] = re.compile(r"^[0-9a-f]{8,}$", re.IGNORECASE)
+_NUMERIC_ENUM_COL_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?:^|_)(?:code|cd|status|type|kind|tier|class|enum|flag|category)(?:$|_)",
+    re.IGNORECASE,
+)
 _NON_ZPAD_INT_RE: Final[re.Pattern[str]] = re.compile(r"^-?(?:0|[1-9]\d*)$")
 _PREFIXED_OP_ID_RE: Final[re.Pattern[str]] = re.compile(
     r"^(?:[A-Za-z]{1,12}(?:[-_][A-Za-z0-9]{1,12})*[-_]\d{2,12}|[A-Za-z]{2,8}\d{4,12})$"
@@ -241,6 +248,7 @@ def compute_column_shape_stats(
     looks_like_enum = bool(
         not is_continuous_float
         and not sql_is_bool
+        and (not sql_is_numeric or _NUMERIC_ENUM_COL_RE.search(col_name))
         and eff_distinct <= _ENUM_MAX_DISTINCT
         and distinct_ratio <= _ENUM_MAX_DISTINCT_RATIO
     )
@@ -252,6 +260,7 @@ def compute_column_shape_stats(
         and len(unique_clean) <= _ENUM_MAX_DISTINCT
         and all(
             _CODE_TOKEN_RE.fullmatch(v)
+            and not _HEX_ID_TOKEN_RE.fullmatch(v)
             and not (v.isdigit() and len(v) >= 6)
             for v in unique_clean
         )

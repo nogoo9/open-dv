@@ -24,8 +24,8 @@ RoleKind = Literal["coord", "scout", "none"]
 
 MODEL_TIER_DEFAULTS: dict[HarnessProvider, dict[ModelTier, str]] = {
     "agy": {
-        "FRONTIER_CRITIC": "Gemini 4 Neon (High)",
-        "STANDARD_WORKER": "Gemini 4 Carbon (Medium)",
+        "FRONTIER_CRITIC": "gemini-4-neon-high",
+        "STANDARD_WORKER": "gemini-4-carbon-medium",
     },
     "gemini": {
         "FRONTIER_CRITIC": "gemini-2.5-pro",
@@ -238,7 +238,7 @@ class ModelingEventSink(Protocol):
 
     Implementations may also expose optional duck-typed quota hooks matching
     ``ServiceRunEventSink``:
-    - ``can_emit_progress(self, run_id: str, max_frames: int = 250) -> bool``
+    - ``can_emit_progress(self, run_id: str, max_frames: int | None = None, ...) -> bool``
     - ``record_progress_frame(self, run_id: str) -> int | None``
     """
 
@@ -312,6 +312,27 @@ class ModelingHarnessPort(Protocol):
         ...
 
 
+@runtime_checkable
+class ShardSynthesisCachePort(Protocol):
+    """Content-addressed cache port for Stage-3A shard synthesis JCS payloads."""
+
+    def get(self, cache_key: str) -> bytes | None:
+        """Return cached canonical JCS bytes for cache_key, or None on miss."""
+        ...
+
+    def put(
+        self,
+        cache_key: str,
+        project_id: str,
+        run_id: str,
+        cluster_id: str,
+        input_sha256: str,
+        payload_jcs: bytes,
+    ) -> None:
+        """Persist canonical JCS shard synthesis bytes under cache_key."""
+        ...
+
+
 __all__ = [
     "MODEL_ENV_OVERRIDES",
     "MODEL_TIER_DEFAULTS",
@@ -326,6 +347,7 @@ __all__ = [
     "ModelingTurnResult",
     "ResolvedModelingModel",
     "RoleKind",
+    "ShardSynthesisCachePort",
     "enforce_v7_tier_lock",
     "resolve_model_for_agent",
 ]

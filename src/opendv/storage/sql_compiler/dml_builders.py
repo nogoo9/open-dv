@@ -5,9 +5,10 @@ Strictly Layer 2a: imports only opendv.models, dialects, _ddl_common, _dml_commo
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from opendv.models.business_vault import BusinessRuleSatSpec
+from opendv.models.conformance import EnterpriseCrosswalkContractSpec
 from opendv.models.vault_ir import hub_canonical_bk_cols
 from opendv.models.vault_ir_certified import (
     CertifiedHubSpec,
@@ -30,6 +31,11 @@ from opendv.storage.sql_compiler._dml_common import (
     build_sat_ghost_dml,
     idempotent_insert_from_select,
 )
+from opendv.storage.sql_compiler._federation_compiler import (
+    qualify_with_schema,
+    resolve_federation_context,
+)
+from opendv.storage.sql_compiler._federation_dml import build_crosswalk_sal_dml
 from opendv.storage.sql_compiler._sat_dml import build_sat_load_dml
 from opendv.storage.sql_compiler._scalar_exprs import (
     TSQL_COLLATION,
@@ -41,15 +47,14 @@ from opendv.storage.sql_compiler.ddl_builders import excluded_business_sat_names
 from opendv.storage.sql_compiler.dialect_hashing import zero_key_hex_sql
 
 
-def build_hub_load_dml(
+def build_hub_source_selects(
     hub: CertifiedHubSpec,
     ir: CertifiedVaultIR,
     profile: SqlDialectProfile,
-    aliases: Mapping[str, str],
-) -> list[str]:
-    """Emit idempotent Hub load DML from all bound Z1 staging views."""
+    source_ref_fn: Callable[[StagingViewSpec], str],
+) -> tuple[list[str], str, list[str]]:
+    """Build `(cols, hk_col, select_sqls)` across all matching Hub source_bindings."""
     dialect = profile.sqlglot_dialect or "duckdb"
-    hub_full = qualify_name(hub.zone_id, hub.hub_name, aliases, dialect)
     hk_col = hub.columns[0].name
     q_hk = quote_ident(hk_col, dialect)
     canon_bks = set(hub_canonical_bk_cols(hub))
@@ -68,12 +73,12 @@ def build_hub_load_dml(
     zero_00 = zero_key_hex_sql(dialect, is_error=False)
     zero_ff = zero_key_hex_sql(dialect, is_error=True)
 
-    stmts: list[str] = []
+    selects: list[str] = []
     for sb in hub.source_bindings:
         stg = stg_by_tbl.get(sb.table_id)
         if stg is None:
             continue
-        stg_full = qualify_name("Z1", stg.view_name, aliases, dialect)
+        stg_ref = source_ref_fn(stg)
         stg_proj = (
             {f.name for f in stg.projected_fields}
             | set(stg.col_lineage_mappings.keys())
@@ -84,7 +89,8 @@ def build_hub_load_dml(
         if eff_tier == "TIER_1_GLOBAL_STANDARD":
             bkcc_expr = "'GLOBAL'"
         else:
-            bkcc_lit = recipe.bkcc_literal if recipe and recipe.bkcc_literal else "GLOBAL"
+            raw_lit = recipe.bkcc_literal if recipe and recipe.bkcc_literal else "GLOBAL"
+            bkcc_lit = raw_lit.replace("'", "''")
             bkcc_col = recipe.bkcc_col if recipe else None
             q_bkcc = quote_ident(bkcc_col, dialect) if bkcc_col else None
             bkcc_expr = (
@@ -141,14 +147,36 @@ def build_hub_load_dml(
         if flt is not None:
             where_parts.append(predicate_to_sqlglot(flt, table_alias="src").sql(dialect=dialect))
 
-        select_sql = (
+        selects.append(
             f"SELECT {', '.join(sel_cols)}\n"
-            f"FROM {stg_full} AS src\n"
+            f"FROM {stg_ref} AS src\n"
             f"WHERE {' AND '.join(where_parts)}\n"
             f"GROUP BY {', '.join(grp_cols)}"
         )
-        stmts.append(idempotent_insert_from_select(hub_full, cols, [hk_col], select_sql, profile))
-    return stmts
+    return cols, hk_col, selects
+
+
+def build_hub_load_dml(
+    hub: CertifiedHubSpec,
+    ir: CertifiedVaultIR,
+    profile: SqlDialectProfile,
+    aliases: Mapping[str, str],
+    *,
+    target_schema_override: str | None = None,
+) -> list[str]:
+    """Emit idempotent Hub load DML from all bound Z1 staging views."""
+    dialect = profile.sqlglot_dialect or "duckdb"
+    hub_full = (
+        qualify_with_schema(target_schema_override, hub.hub_name, aliases, dialect)
+        if target_schema_override
+        else qualify_name(hub.zone_id, hub.hub_name, aliases, dialect)
+    )
+    cols, hk_col, selects = build_hub_source_selects(
+        hub, ir, profile, lambda stg: qualify_name("Z1", stg.view_name, aliases, dialect)
+    )
+    return [
+        idempotent_insert_from_select(hub_full, cols, [hk_col], sel, profile) for sel in selects
+    ]
 
 
 def build_link_load_dml(
@@ -327,16 +355,30 @@ def compile_full_dml(
     profile: SqlDialectProfile,
     aliases: Mapping[str, str],
     hd_col_map: Mapping[tuple[str, str], str],
+    *,
+    crosswalk_contracts: Sequence[EnterpriseCrosswalkContractSpec] = (),
+    core_schema_override: str | None = None,
 ) -> list[str]:
     """Compile ordered Z0/Z2/Z3 seed inserts and idempotent vault load DML."""
     planned_hubs, excluded_links, excluded_sats = planned_exclusion_sets(ir)
+    fed = (
+        resolve_federation_context(ir, core_schema_override=core_schema_override)
+        if (ir.mounted_contracts or ir.logical_ports)
+        else None
+    )
+    ext_ro_hubs = fed.external_ro_hubs if fed is not None else frozenset()
+    feeder_hubs = fed.feeder_hubs if fed is not None else frozenset()
     stg_by_tbl: dict[str, StagingViewSpec] = {s.source_table_id: s for s in ir.staging_views}
     stmts: list[str] = []
 
     for r in ir.reference_tables:
         stmts.extend(build_ref_seed_dml(r, profile, aliases))
     for h in ir.hubs:
-        if h.hub_name not in planned_hubs:
+        if (
+            h.hub_name not in planned_hubs
+            and h.hub_name not in ext_ro_hubs
+            and h.hub_name not in feeder_hubs
+        ):
             stmts.extend(build_hub_seed_dml(h, ir.seed_records, profile, aliases))
     for lnk in ir.links:
         if lnk.link_name not in excluded_links:
@@ -346,11 +388,23 @@ def compile_full_dml(
             stmts.append(build_sat_ghost_dml(sat, ir.seed_records, profile, aliases))
 
     for h in ir.hubs:
-        if h.hub_name not in planned_hubs:
-            stmts.extend(build_hub_load_dml(h, ir, profile, aliases))
+        if h.hub_name in planned_hubs or h.hub_name in ext_ro_hubs:
+            continue
+        t_schema = (
+            fed.hub_schemas.get(h.hub_name)
+            if (fed is not None and h.hub_name in feeder_hubs)
+            else None
+        )
+        stmts.extend(build_hub_load_dml(h, ir, profile, aliases, target_schema_override=t_schema))
     for lnk in ir.links:
         if lnk.link_name not in excluded_links:
             stmts.extend(build_link_load_dml(lnk, ir, profile, aliases))
+    for cw in crosswalk_contracts:
+        stmts.extend(
+            build_crosswalk_sal_dml(
+                cw, ir, profile, aliases, core_schema_override=core_schema_override
+            )
+        )
     for sat in ir.satellites:
         if sat.sat_name not in excluded_sats:
             stg = stg_by_tbl.get(sat.source_table_id)
@@ -359,18 +413,29 @@ def compile_full_dml(
 
     for pb in ir.pit_bridges:
         if not is_pit_bridge_excluded(pb, planned_hubs, excluded_links):
-            stmts.extend(build_pit_bridge_dml(pb, ir, ir.seed_records, profile, aliases))
+            stmts.extend(
+                build_pit_bridge_dml(
+                    pb, ir, ir.seed_records, profile, aliases,
+                    core_schema_override=core_schema_override,
+                )
+            )
     excluded_bv = excluded_business_sat_names(ir, planned_hubs, excluded_links, excluded_sats)
     for bv in order_business_rule_sats(ir.business_rule_sats):
         if bv.sat_name not in excluded_bv:
-            stmts.extend(build_business_sat_dml(bv, ir, profile, aliases))
+            stmts.extend(
+                build_business_sat_dml(
+                    bv, ir, profile, aliases, core_schema_override=core_schema_override
+                )
+            )
     return stmts
 
 
 __all__ = [
     "build_business_sat_dml",
+    "build_crosswalk_sal_dml",
     "build_hub_load_dml",
     "build_hub_seed_dml",
+    "build_hub_source_selects",
     "build_link_load_dml",
     "build_link_seed_dml",
     "build_pit_bridge_dml",

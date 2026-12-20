@@ -80,6 +80,19 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 	...ONTOLOGY_DEEP_DIVE_POSTS,
 	...AGENTIC_DV2_MODELING_POSTS,
 	{
+		slug: "enterprise-100k-table-scaling-and-federation",
+		title:
+			"Scaling Open-DV to 100,000+ Tables: Merkle Storage, Delta Waves & Federated Conformance",
+		summary:
+			"Illustrated Then (v2.3.0) vs. Now (v2.4.0) walkthrough with three SVG diagrams covering Merkle JCS persistence, O(V+E) clustering, 2-phase Stage 3A/3B delta overlays, micro-batched DuckDB V6, Git Conformance Packs, vw_port_* views, and key architectural tradeoffs.",
+		publishedAt: "2026-12-19",
+		author: "Eterna2",
+		category: "Architecture",
+		source: { kind: "local" },
+		lifecycle: "evergreen",
+		ogImage: "/screenshots/stage-3-vault-proof.webp",
+	},
+	{
 		slug: "end-to-end-reasoning-across-stages",
 		title:
 			"How Multi-Stage Reasoning Builds a Robust Data Vault 2.0 Model: From Raw Sources to Wave Seal",
@@ -161,6 +174,20 @@ export const BLOG_POSTS: readonly BlogPostEntry[] = [
 		},
 		lifecycle: "evergreen",
 		ogImage: "/screenshots/stage-3-vault-proof.webp",
+	},
+	{
+		slug: "v2-4-0-release",
+		title:
+			"Open-DV v2.4.0 Changelog: 100k-Table Scaling, Merkle Storage, Delta Waves & Enterprise Federation",
+		summary:
+			"Release v2.4.0 delivering Phase 1A Merkle JCS persistence & 1 GiB streaming .opendv.zip archives, Phase 1B 5,000-table scaling with conditional Stage 3A/3B & dirty-cone wave overlays, Phase 1C Git Conformance Packs & vw_port_* views, and :8420 LOD virtualization.",
+		publishedAt: "2026-12-19",
+		author: "Eterna2",
+		category: "Releases",
+		source: { kind: "local" },
+		lifecycle: "point-in-time",
+		openDvVersion: "v2.4.0",
+		ogImage: "/video/opendv-intro-poster.webp",
 	},
 	{
 		slug: "v2-3-0-release",

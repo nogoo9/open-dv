@@ -20,6 +20,7 @@ import duckdb
 import pyarrow.parquet as pq
 import sqlglot
 
+from opendv.models.conformance import EnterpriseCrosswalkContractSpec
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.project import EvolutionLockSpec, TargetManifest
 from opendv.models.sources import SourceKind
@@ -199,6 +200,8 @@ def materialize_duckdb_local(
     locks: EvolutionLockSpec | None = None,
     metadata_only: bool = False,
     regenerate: bool = False,
+    crosswalk_contracts: Sequence[EnterpriseCrosswalkContractSpec] = (),
+    core_schema_override: str | None = None,
 ) -> MigrationApplyResp:
     """Compile, validate via TargetEvalGate, and materialize duckdb_local with real rows."""
     db_path = output_dir / f"{ir.project_id}.duckdb"
@@ -219,27 +222,39 @@ def materialize_duckdb_local(
         locks=locks,
         output_dir=output_dir,
         verification_tier_override="RUNTIME_VERIFIED",
+        crosswalk_contracts=crosswalk_contracts,
+        core_schema_override=core_schema_override,
     )
 
     gate = TargetEvalGate()
     gate.verify_sql_ast("duckdb_local", bundle.full_sql, ir=ir)
 
+    stubs_sql = bundle.files.get("00_mounted_stubs_local_only.sql", "")
+    ddl_with_stubs = f"{stubs_sql}\n{bundle.ddl_sql}" if stubs_sql else bundle.ddl_sql
     source_rows = _read_real_source_tables(attachments, metadata_only=metadata_only)
     if not regenerate and prior_ir is None and not db_path.exists():
         mig_sqls: Sequence[str] = ()
     elif prior_ir is not None and db_path.exists():
-        prior_bundle = compiler.compile(prior_ir, locks=locks)
-        mig_sqls = (prior_bundle.ddl_sql, bundle.migration_sql)
+        prior_bundle = compiler.compile(
+            prior_ir,
+            locks=locks,
+            crosswalk_contracts=crosswalk_contracts,
+            core_schema_override=core_schema_override,
+        )
+        p_stubs = prior_bundle.files.get("00_mounted_stubs_local_only.sql", "")
+        p_ddl = f"{p_stubs}\n{prior_bundle.ddl_sql}" if p_stubs else prior_bundle.ddl_sql
+        mig_sqls = (p_ddl, bundle.migration_sql)
     else:
         mig_sqls = ()
 
     gate.verify_duckdb_runtime(
         ir,
-        bundle.ddl_sql,
+        ddl_with_stubs,
         bundle.dml_sql,
         migration_sqls=mig_sqls,
         source_rows_by_table=source_rows,
         physical_aliases=bundle.physical_aliases,
+        core_schema_override=core_schema_override,
     )
 
     db_exists_prior = db_path.exists()
@@ -255,9 +270,13 @@ def materialize_duckdb_local(
     rows_loaded = 0
     try:
         exec_ddl = (
-            bundle.migration_sql
-            if (prior_ir is not None and not regenerate and db_exists_prior)
-            else bundle.ddl_sql
+            f"{stubs_sql}\n{bundle.migration_sql}"
+            if (prior_ir is not None and not regenerate and db_exists_prior and stubs_sql)
+            else (
+                bundle.migration_sql
+                if (prior_ir is not None and not regenerate and db_exists_prior)
+                else ddl_with_stubs
+            )
         )
         for stmt in sqlglot.parse(exec_ddl, read="duckdb"):
             if stmt is not None:

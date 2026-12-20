@@ -9,6 +9,7 @@ from typing import Literal
 from opendv.models.diagnostics import HorizonOptionSpec, HorizonQuestion
 from opendv.models.project import HorizonAssumptionSpec
 from opendv.models.wire_dtos_discovery import HoldAnswersReq
+from opendv.models.wire_dtos_vault import HorizonCriticVerdict
 
 _ENTITY_COL_RE = re.compile(r"\b([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)\b")
 _DV_ENTITY_RE = re.compile(r"\b((?:hub|lnk|t_lnk|hal|sat|mas|esat|ref|brg|pit|sal)_[a-z0-9_]+)\b")
@@ -141,10 +142,37 @@ def _q(
     )
 
 
-def make_post_steer_exhausted_question() -> HorizonQuestion:
-    """Build S6-06 hold question when post-STEER synthesis exhausts K_max."""
+def matching_v8_verdict(
+    verdict: HorizonCriticVerdict | None, ir_sha: str,
+) -> HorizonCriticVerdict | None:
+    """Return verdict only when its evaluated_ir_sha256 matches ir_sha."""
+    return verdict if verdict is not None and verdict.evaluated_ir_sha256 == ir_sha else None
+
+
+def make_post_steer_exhausted_question(budget_exhausted: bool = False) -> HorizonQuestion:
+    """Build S6-06 hold question when post-STEER synthesis exhausts K_max or budget."""
+    if budget_exhausted:
+        return with_revert_option(_q(
+            "hq-v8-post-steer-exhausted",
+            "Post-steer synthesis skipped: budget exhausted",
+            "Post-steer synthesis skipped: token/turn budget exhausted. "
+            "Accept/revert pre-steer schema or raise budget.",
+            "accept", "Accept pre-steer schema",
+            "Preserves pre-steer certified snapshot for accept or direct revert.",
+        ))
     return with_revert_option(_q(
         "hq-v8-post-steer-exhausted", "Post-steer synthesis did not reach certification",
         "Steered synthesis exhausted K_max without passing all gates. Revert or re-steer.",
         "steer", "Retry steer", "Preserves pre-steer certified snapshot for direct revert.",
     ))
+
+
+def post_steer_exhausted_hold_spec(
+    attempts_count: int, tokens_used: int, max_tokens: int, turns_used: int, max_turns: int,
+) -> tuple[list[HorizonQuestion], dict[str, str | int | bool | list[str]]]:
+    """Return S6-06 hold question list and resume_payload flags for post-steer exhaustion."""
+    b_ex = attempts_count == 0 and (tokens_used >= max_tokens or turns_used >= max_turns)
+    extra: dict[str, str | int | bool | list[str]] = {"v8_post_steer_exhausted": True}
+    if b_ex:
+        extra["v8_post_steer_budget_exhausted"] = True
+    return [make_post_steer_exhausted_question(budget_exhausted=b_ex)], extra

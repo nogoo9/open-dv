@@ -7,11 +7,17 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from opendv.models._vault_ir_z1_z3 import (
+    HashRecipeSpec,
     IRField,
+    LinkParticipantHashSpec,
     PhysicalLayoutHints,
     _assert_monotonic_field_ids,
 )
 from opendv.models.business_vault import BusinessRuleSatSpec
+from opendv.models.conformance import (
+    LogicalPortContractSpec,
+    MountedEntityContractSpec,
+)
 from opendv.models.diagnostics import (
     AntiPatternJustification,
     DocumentCitationRef,
@@ -35,38 +41,6 @@ from opendv.models.vault_ir import (
 )
 
 ZoneId = Literal["Z0", "Z1", "Z2", "Z3", "Z4"]
-
-
-class LinkParticipantHashSpec(StrictModel):
-    """Per-participant Algorithm A.5 hash specification inside a Link HashRecipeSpec."""
-
-    hub_name: str = ""
-    role_name: str
-    target_hub_binding_table_id: str | None = None
-    bkcc_literal: str | None = None
-    bkcc_col: str | None = None
-    key_tier: KeyTierEnum = "TIER_2_ENTERPRISE_SOR"
-    source_columns: list[str]
-    unknown_predicate: PredicateNode | None = None
-    error_predicate: PredicateNode | None = None
-    is_degenerate: bool = False
-    is_nullable: bool | None = None
-
-
-class HashRecipeSpec(StrictModel):
-    """Storage-neutral Algorithm A.5 hash recipe lowered by target compilers."""
-
-    target_col: str = Field(min_length=1)
-    recipe_kind: Literal["HUB_HK", "LINK_HK", "SAT_HASH_DIFF"]
-    bkcc_literal: str | None = None
-    bkcc_col: str | None = None
-    source_columns: list[str]
-    sort_alphabetically: bool
-    key_columns: list[str] = Field(default_factory=list)
-    participant_specs: list[LinkParticipantHashSpec] = Field(default_factory=list)
-    unknown_predicate: PredicateNode | None = None
-    error_predicate: PredicateNode | None = None
-    is_optional_inapplicable: bool = False
 
 
 class SeedRecordsSpec(StrictModel):
@@ -362,6 +336,8 @@ class CertifiedVaultIR(StrictModel):
     column_triage: list[ColumnTriageEntry] = Field(default_factory=list)
     justifications: list[AntiPatternJustification] = Field(default_factory=list)
     wave_delta: SchemaWaveDelta | None = None
+    mounted_contracts: list[MountedEntityContractSpec] = Field(default_factory=list)
+    logical_ports: list[LogicalPortContractSpec] = Field(default_factory=list)
 
 
 __all__ = [

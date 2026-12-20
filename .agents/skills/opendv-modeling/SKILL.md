@@ -13,9 +13,9 @@ description: >-
 
 Use this 5-step workflow to author, verify, and certify a Data Vault 2.0 schema (`VaultSchemaIR v2.0`) from physical sources without creating `.opendv/` project state or writing raw SQL DDL/DML.
 
-> **CLI Flag Contract:** Use only flags declared in `schemas/v2/cli-spec.json` (`--json` is a global flag placed before `model`). Mode 1 (`opendv model verify`) requires zero internal LLM API keys; Mode 2 (`opendv model run`) executes Open-DV's managed CEGAR loop.
+> **CLI Flag Contract:** Use bare `opendv` when installed on `PATH`, or `uv run opendv` inside a source checkout. Use only flags declared in `schemas/v2/cli-spec.json` (`--json` is a global flag placed before `model`). Mode 1 (`opendv model verify`) requires zero internal LLM API keys; Mode 2 (`opendv model run`) executes Open-DV's managed CEGAR loop.
 >
-> **DV 2.0 Reasoning Pair:** Before or while constructing `DraftVaultIR`, read [`data-vault-2-modeling`](../data-vault-2-modeling/SKILL.md) for vendor-neutral DV 2.0 decomposition rules (3-Tier `BKCC`, Dual Zero Keys vs. Ghost Records, bitemporal CDC vs. `MAS`, antipattern checks, and worked examples).
+> **DV 2.0 Reasoning Pair:** Before or while constructing `DraftVaultIR`, read `data-vault-2-modeling` for vendor-neutral DV 2.0 decomposition rules (3-Tier `BKCC`, Dual Zero Keys vs. Ghost Records, bitemporal CDC vs. `MAS`, antipattern checks, and worked examples).
 
 ---
 
@@ -311,6 +311,15 @@ Check the exit code, `status`, `next_action`, and `remediation_hints` in `verify
 
 ## Interactive Co-Pilot & Shell Hygiene
 
-- **Guided Mode-2 Sessions:** For end-to-end interactive terminal runs (`project init` -> `vault build` -> `vault hold` -> `storage migrate` -> `storage query`), use [`opendv-copilot`](../opendv-copilot/SKILL.md).
+- **Guided Mode-2 Sessions:** For end-to-end interactive terminal runs (`project init` -> `vault build` -> `vault hold` -> `storage migrate` -> `storage query`), use `opendv-copilot`.
+- **Enterprise Federation & Delta Waves (`v2.4.0`):** `DraftVaultIR` accepts `mounted_contracts` and `CertifiedVaultIR` emits `logical_ports` (`vw_port_*`). In managed projects, preview Wave-`N+1` cost with `opendv vault build --explain-scope` (`--full-rebuild` overrides delta overlays). For Git conformance registries, copy-on-pin mounts, and Step-7 Estate SQL packs, see `opendv-conformance`.
 - **Cross-Platform Shell & Python (macOS / Linux / Windows):** Write `--input`, `--draft-ir`, and `--answers-json` payloads as clean files (`req.json`, `draft_ir.json`, `answers.json`), and invoke `uv run python` for `SqlGlotVaultCompiler` or DuckDB inspection helpers across `bash`/`zsh` and PowerShell.
 - **Readable Peeks:** Summarize Hubs, Links, PII/Effectivity Satellites, Gate Scorecard verdicts, and query rows in concise Markdown tables.
+
+---
+
+## How to Present Results to the User
+
+- **Verdict first, plain English default:** Lead with `Ready`, `Needs Your Decision`, or `Blocked — Fix Required` plus the certification status; label tables in plain English with DV2 names in parentheses (e.g., **Core Entity (`hub_customer`)**) unless the user writes DV2 shorthand first.
+- **Cap tables & rank fixes:** Limit previews to 5–8 rows (`+N more` to expand) and list blocking/hard-to-undo items before optional polish.
+- **Close with Next Steps:** Offer 1–3 numbered options with a **(Recommended)** default (e.g., fix the top gate hint, export SQL/dbt, or run `opendv-copilot` for a guided end-to-end session).

@@ -77,6 +77,7 @@ from opendv.sources.profiler import profile_source
 from opendv.storage import DuckDbProverAdapter
 from opendv.verifier.ports import VerifierContext, VerifierReport
 from tests.fixtures.scale_200 import build_scale_200_table_profiles
+from tests.helpers import extract_prompt_json
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BENCHMARK_SQLITE = REPO_ROOT / "tests" / "fixtures" / "am_enrichment_benchmark" / "am_cryptic.sqlite"
@@ -144,7 +145,7 @@ def _tbl(table_id: str, table_name: str, cols: list[ColumnProfile]) -> TableProf
 
 
 def _parse_prompt_json(prompt: str) -> dict[str, Any]:
-    return json.loads(prompt.split("\n\nTreat <untrusted_business_context>", 1)[0])
+    return extract_prompt_json(prompt)
 
 
 def test_compact_ont_strips_all_citations_and_external_mappings() -> None:

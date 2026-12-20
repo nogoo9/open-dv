@@ -90,8 +90,8 @@ def test_agent_pack_ids_and_model_override_targets_consistency() -> None:
 def test_workspace_and_project_settings_bounds_and_model_overrides() -> None:
     """WorkspaceSettings, ProjectSettingsSnapshot, and RunControlReq enforce bounds & overrides."""
     ws = WorkspaceSettings(
-        max_turns=500,
-        timeout_seconds=7200,
+        max_turns=50_000,
+        timeout_seconds=86_400,
         model_overrides={"ship-vault": "  claude-sonnet-4-6  "},
     )
     assert ws.model_overrides == {"ship-vault": "claude-sonnet-4-6"}
@@ -106,21 +106,21 @@ def test_workspace_and_project_settings_bounds_and_model_overrides() -> None:
 
     for cls in (WorkspaceSettings, ProjectSettingsSnapshot):
         with pytest.raises(ValidationError):
-            cls(max_turns=501)
+            cls(max_turns=50_001)
         with pytest.raises(ValidationError):
-            cls(timeout_seconds=7201)
+            cls(timeout_seconds=86_401)
         with pytest.raises(ValidationError):
             cls(model_overrides={"unknown-pack": "claude-sonnet-4-6"})
         with pytest.raises(ValidationError):
             cls(model_overrides={"ship-vault": "   "})
 
-    rc_ok = RunControlReq(action="raise-budget", extra_turns=500, extra_timeout_seconds=7200)
-    assert rc_ok.extra_turns == 500
-    assert rc_ok.extra_timeout_seconds == 7200
+    rc_ok = RunControlReq(action="raise-budget", extra_turns=50_000, extra_timeout_seconds=86_400)
+    assert rc_ok.extra_turns == 50_000
+    assert rc_ok.extra_timeout_seconds == 86_400
     with pytest.raises(ValidationError):
-        RunControlReq(action="raise-budget", extra_turns=501)
+        RunControlReq(action="raise-budget", extra_turns=50_001)
     with pytest.raises(ValidationError):
-        RunControlReq(action="raise-budget", extra_timeout_seconds=7201)
+        RunControlReq(action="raise-budget", extra_timeout_seconds=86_401)
 
     assert OntologyConstructReq().discovery_mode is None
     assert VaultBuildReq().policy is None
@@ -181,9 +181,9 @@ def test_project_settings_patch_req_rfc7396_semantics() -> None:
             {"cegar_policy": "strict", "v7_critic_tier": "STANDARD_WORKER"}
         )
     with pytest.raises(ValidationError):
-        ProjectSettingsPatchReq.model_validate({"max_turns": 501})
+        ProjectSettingsPatchReq.model_validate({"max_turns": 50_001})
     with pytest.raises(ValidationError):
-        ProjectSettingsPatchReq.model_validate({"timeout_seconds": 7201})
+        ProjectSettingsPatchReq.model_validate({"timeout_seconds": 86_401})
     with pytest.raises(ValidationError):
         ProjectSettingsPatchReq.model_validate({"max_turns": 10, "unknown_key": 1})
 

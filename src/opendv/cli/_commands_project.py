@@ -8,10 +8,11 @@ from typing import Annotated
 import typer
 
 from opendv.cli._client import CliClient
+from opendv.cli._commands_registry import project_mount_app
 from opendv.cli._commands_settings_helpers import DomainModeOpt
 from opendv.cli._output import read_text_arg
 from opendv.cli.commands_core import ProjectOpt, run_cli_action
-from opendv.models import ProjectInitReq
+from opendv.models import ErrorCode, OpenDVError, ProjectInitReq
 
 project_app = typer.Typer(
     name="project",
@@ -30,6 +31,7 @@ project_lease_app = typer.Typer(
 )
 project_app.add_typer(project_wave_app, name="wave")
 project_app.add_typer(project_lease_app, name="lease")
+project_app.add_typer(project_mount_app, name="mount")
 
 
 @project_app.command("init")
@@ -79,6 +81,28 @@ def project_list(ctx: typer.Context) -> None:
 def project_show(ctx: typer.Context, project: ProjectOpt) -> None:
     """Show full metadata for one project."""
     run_cli_action(ctx, lambda c: c.get_project(project))
+
+
+@project_app.command("runs")
+def project_runs(
+    ctx: typer.Context,
+    project: ProjectOpt,
+    step: Annotated[
+        str | None,
+        typer.Option("--step", help="Optional workflow step filter: step4 or step6."),
+    ] = None,
+) -> None:
+    """List Step 4 / Step 6 runs recorded for a project."""
+
+    def _run(client: CliClient) -> object:
+        if step is not None and step not in ("step4", "step6"):
+            raise OpenDVError(
+                f"Invalid --step '{step}'; expected step4 or step6.",
+                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            )
+        return client.list_runs(project, step=step)
+
+    run_cli_action(ctx, _run)
 
 
 @project_app.command("delete")

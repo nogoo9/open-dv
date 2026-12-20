@@ -6,7 +6,7 @@ Zero duckdb, sqlglot, or opendv.sources imports.
 from __future__ import annotations
 
 import inspect
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any, cast
 
 from opendv.models.diagnostics import (
@@ -15,6 +15,7 @@ from opendv.models.diagnostics import (
     VerifierDiagnostic,
 )
 from opendv.models.evolution_lock import EvolutionLockSpec
+from opendv.models.modeling_preferences import ProvingRowStorePort
 from opendv.models.policy import (
     CEGAR_POLICY_SPECS,
     compute_cegar_energy,
@@ -61,8 +62,11 @@ def _merge_justifications(
 def _collect_optional_prover_kwargs(
     prover: IRRuntimeProver,
     context: VerifierContext,
+    *,
+    proving_row_store: ProvingRowStorePort | None = None,
+    carried_forward_cq_ids: Collection[str] | None = None,
 ) -> dict[str, Any]:
-    """Inspect prover.prove and return optional Slice-1.3 digest/salt kwargs when accepted."""
+    """Inspect prover.prove and return optional digest, lazy store, and CQ kwargs when accepted."""
     try:
         params = inspect.signature(prover.prove).parameters
     except (TypeError, ValueError):
@@ -73,11 +77,26 @@ def _collect_optional_prover_kwargs(
         "capped_digest_keys_by_table",
         "proving_salt",
     )
-    return {
+    kwargs: dict[str, Any] = {
         kw: getattr(context, kw, None)
         for kw in optional_keys
         if has_var_kw or kw in params
     }
+    if proving_row_store is not None and (has_var_kw or "proving_row_store" in params):
+        kwargs["proving_row_store"] = proving_row_store
+    if (
+        context.ontology is not None
+        and context.ontology.competency_questions
+        and (has_var_kw or "ontology" in params)
+    ):
+        kwargs["ontology"] = context.ontology
+    if context.prior_certified_ir is not None and (has_var_kw or "prior_ir" in params):
+        kwargs["prior_ir"] = context.prior_certified_ir
+    if carried_forward_cq_ids and (has_var_kw or "carried_forward_cq_ids" in params):
+        kwargs["carried_forward_cq_ids"] = frozenset(carried_forward_cq_ids)
+    if context.mounted_contracts and (has_var_kw or "mounted_contracts" in params):
+        kwargs["mounted_contracts"] = list(context.mounted_contracts)
+    return kwargs
 
 
 def build_evolution_lock_from_certified(ir: CertifiedVaultIR) -> EvolutionLockSpec:
@@ -145,6 +164,8 @@ def run_v1_to_v6_gates(
     *,
     prover: IRRuntimeProver | None = None,
     include_v6b: bool = True,
+    proving_row_store: ProvingRowStorePort | None = None,
+    carried_forward_cq_ids: Collection[str] | None = None,
 ) -> VerifierReport:
     """Run symbolic Gates V1-V5, optional V6 IRRuntimeProver port, and V6b linter."""
     context = ctx or VerifierContext()
@@ -162,6 +183,9 @@ def run_v1_to_v6_gates(
         active_modeling_decisions=context.active_modeling_decisions,
         modeling_preferences=context.modeling_preferences,
         evolution_locks=context.evolution_locks,
+        conformance_pack=context.conformance_pack,
+        mounted_contracts=context.mounted_contracts,
+        logical_ports=context.logical_ports,
     )
     v2 = verify_v2_hash_and_bkcc(ir)
     v3 = verify_v3_sentinels_and_temporal(ir)
@@ -173,6 +197,9 @@ def run_v1_to_v6_gates(
         cold_start_requested=context.cold_start_requested,
         policy=context.policy,
         blocking_v6b_rules=effective_blocking_rules,
+        conformance_pack=context.conformance_pack,
+        mounted_contracts=context.mounted_contracts,
+        logical_ports=context.logical_ports,
     )
 
     v1_v6_diags: list[VerifierDiagnostic] = [*v1, *v2, *v3, *v4, *v5]
@@ -180,7 +207,12 @@ def run_v1_to_v6_gates(
     prover_report: IRProverReport | None = None
 
     if prover is not None:
-        extra_prove_kwargs = _collect_optional_prover_kwargs(prover, context)
+        extra_prove_kwargs = _collect_optional_prover_kwargs(
+            prover,
+            context,
+            proving_row_store=proving_row_store,
+            carried_forward_cq_ids=carried_forward_cq_ids,
+        )
         if extra_prove_kwargs:
             prover_report = cast(Any, prover).prove(
                 ir,

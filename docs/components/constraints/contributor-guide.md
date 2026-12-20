@@ -13,7 +13,7 @@
    - `link_rules.py`: `CON-LNK-001..004` implementation.
    - `sat_rules.py`: `CON-SAT-001..004` implementation.
    - `type_rules.py`: `CON-TYP-001..002` implementation.
-   - `evo_guarantees.py`: Evolution guarantee validators (`EVO-01..08`).
+   - `evo_guarantees.py`: Static evolution guarantee catalog builders (`EVO-01..08`).
    - `horizon_v8.py`: Horizon V8 digest matching.
    - `surface.py`: `scan_fragility_surface()` implementation.
-   - **Layer-1 & Layer-4 Touchpoints:** Consumes Layer-1 models (`models/vault_signals.py`, `models/constraints.py`) and interfaces with Layer-4 service (`VaultAnalysisService`).
+   - **Layer-1, Layer-3 & Layer-4 Touchpoints:** Consumes Layer-1 models (`models/vault_signals.py`, `models/constraints.py`, `models/diagnostics.py`, `models/sat_volatility.py`, `models/vault_ir_certified.py`, `models/vault_ir.py`, `models/ontology.py`, `models/sources.py`, `models/evolution_lock.py`, `models/json_hasher.py`, `models/_project_staging.py`, `models/domain_packs.py`, `models/modeling_preferences.py`); consumed by Layer-3 `opendv.modeling` (`_prompt_helpers.py`, `_v8_partitioner.py`, `patch_simulator.py`) and Layer-4 `service/` (`VaultAnalysisService`, `_vault_analysis_io.py`).

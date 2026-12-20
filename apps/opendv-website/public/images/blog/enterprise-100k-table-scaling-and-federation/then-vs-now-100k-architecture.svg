@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="640" viewBox="0 0 1120 640" role="img" aria-labelledby="tn-title tn-desc">
+  <title id="tn-title">Open-DV Then (v2.3.0) vs Now (v2.4.0) 100k-Table Architecture</title>
+  <desc id="tn-desc">Side-by-side comparison across five subsystems showing how Open-DV v2.4.0 eliminates v2.3.0 single-project ceilings across storage and bundles, Stage-1 profiling and clustering, Stage-3 synthesis and critics, Gate V6 DuckDB verification, and multi-team federation plus Level-of-Detail UI.</desc>
+  <defs>
+    <marker id="tn-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="640" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <rect x="24" y="20" width="142" height="24" rx="12" fill="#8f442d" />
+  <text x="95" y="36" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">THEN vs NOW · v2.4</text>
+  <text x="178" y="38" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="18" font-weight="700">Removing Five Single-Project Ceilings for 100,000+ Table Estates</text>
+  <text x="24" y="60" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Left: v2.3.0 single-project bottlenecks · Right: v2.4.0 federated enterprise architecture (keeping &lt;= 50-table projects zero-config).</text>
+
+  <!-- Column headers -->
+  <rect x="24" y="78" width="176" height="36" rx="8" fill="#e6dfd8" />
+  <text x="112" y="101" text-anchor="middle" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">SUBSYSTEM</text>
+
+  <rect x="212" y="78" width="416" height="36" rx="8" fill="#faeae4" stroke="#cc785c" stroke-width="1.2" />
+  <text x="420" y="101" text-anchor="middle" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">THEN · v2.3.0 (SINGLE-PROJECT CEILING)</text>
+
+  <rect x="664" y="78" width="432" height="36" rx="8" fill="#e7f2ef" stroke="#145349" stroke-width="1.2" />
+  <text x="880" y="101" text-anchor="middle" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">NOW · v2.4.0 (ENTERPRISE 100k+ DESIGN)</text>
+
+  <!-- Row 1: Storage & Bundles -->
+  <rect x="24" y="128" width="176" height="86" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="40" y="160" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">1. Storage &amp;</text>
+  <text x="40" y="178" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">Portability</text>
+  <text x="40" y="198" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">project.sqlite / .zip</text>
+
+  <rect x="212" y="128" width="416" height="86" rx="10" fill="#ffffff" stroke="#cc785c" stroke-width="1.3" />
+  <text x="230" y="156" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Monolithic JSON blobs · 250 MiB bundle cap</text>
+  <text x="230" y="176" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Full IR rewritten on every wave; in-memory zip buffering</text>
+  <text x="230" y="195" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="10">O(N) growth per wave · full-table event scans</text>
+
+  <line x1="632" y1="171" x2="658" y2="171" stroke="#145349" stroke-width="2" marker-end="url(#tn-arr)" />
+
+  <rect x="664" y="128" width="432" height="86" rx="10" fill="#ffffff" stroke="#145349" stroke-width="1.5" />
+  <text x="682" y="156" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Merkle JCS entity_blobs · Streaming .jsonl</text>
+  <text x="682" y="176" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Deduplicated leaves (7 project tables, 9 runtime tables)</text>
+  <text x="682" y="195" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">O(Δ) waves · 1 GiB zip · &lt;= 32 MiB Python heap</text>
+
+  <!-- Row 2: Stage-1 Profiling & Clustering -->
+  <rect x="24" y="226" width="176" height="86" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="40" y="258" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">2. Profiling &amp;</text>
+  <text x="40" y="276" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">Clustering</text>
+  <text x="40" y="296" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">Stage 1 · sources/</text>
+
+  <rect x="212" y="226" width="416" height="86" rx="10" fill="#ffffff" stroke="#cc785c" stroke-width="1.3" />
+  <text x="230" y="254" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Serial 30s profiler · O(B²) LSH / O(V³) split</text>
+  <text x="230" y="274" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Bucket collisions on repeated DV2/audit columns;</text>
+  <text x="230" y="293" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="10">dense Hub stars blow up graph partitioning</text>
+
+  <line x1="632" y1="269" x2="658" y2="269" stroke="#145349" stroke-width="2" marker-end="url(#tn-arr)" />
+
+  <rect x="664" y="226" width="432" height="86" rx="10" fill="#ffffff" stroke="#145349" stroke-width="1.5" />
+  <text x="682" y="254" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Resumable metadata-first · O(V + E) IDF graph</text>
+  <text x="682" y="274" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">ProvingRowStorePort + indexed capped_set + Anchor Hubs</text>
+  <text x="682" y="293" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">&lt; 5s at 5,000 tables · &lt; 1 GiB profiler RSS</text>
+
+  <!-- Row 3: Stage-3 Synthesis & Critics -->
+  <rect x="24" y="324" width="176" height="86" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="40" y="356" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">3. Synthesis &amp;</text>
+  <text x="40" y="374" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">Critic Loops</text>
+  <text x="40" y="394" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">Stage 3 · modeling/</text>
+
+  <rect x="212" y="324" width="416" height="86" rx="10" fill="#ffffff" stroke="#cc785c" stroke-width="1.3" />
+  <text x="230" y="352" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Single-phase shards · Unpaced LLM calls</text>
+  <text x="230" y="372" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Full-vault re-synthesis on small Wave-2 additions;</text>
+  <text x="230" y="391" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="10">HTTP 429 drops progress · 250-frame SSE cap</text>
+
+  <line x1="632" y1="367" x2="658" y2="367" stroke="#145349" stroke-width="2" marker-end="url(#tn-arr)" />
+
+  <rect x="664" y="324" width="432" height="86" rx="10" fill="#ffffff" stroke="#145349" stroke-width="1.5" />
+  <text x="682" y="352" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">2-Phase 3A → 3B · Dirty-Cone Wave Overlays</text>
+  <text x="682" y="372" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Semaphores (&lt;=12 SDK / &lt;=3 CLI) + shard cache + V7/V8 split</text>
+  <text x="682" y="391" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">&gt; 90% Wave-2 reuse · --explain-scope preview</text>
+
+  <!-- Row 4: Gate V6 Verification -->
+  <rect x="24" y="422" width="176" height="86" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="40" y="454" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">4. Gate V6</text>
+  <text x="40" y="472" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">Verification</text>
+  <text x="40" y="492" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">storage/prover/</text>
+
+  <rect x="212" y="422" width="416" height="86" rx="10" fill="#ffffff" stroke="#cc785c" stroke-width="1.3" />
+  <text x="230" y="450" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Single monolithic :memory: DuckDB run</text>
+  <text x="230" y="470" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Concatenates full SQL upfront; cannot fit 100k tables</text>
+  <text x="230" y="489" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="10">No cross-domain witness or estate SQL packs</text>
+
+  <line x1="632" y1="465" x2="658" y2="465" stroke="#145349" stroke-width="2" marker-end="url(#tn-arr)" />
+
+  <rect x="664" y="422" width="432" height="86" rx="10" fill="#ffffff" stroke="#145349" stroke-width="1.5" />
+  <text x="682" y="450" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Micro-Batched DuckDB V6 + Estate SQL Packs</text>
+  <text x="682" y="470" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">God-Hub auto-split + cached SqlAstVerifier + Witness prover</text>
+  <text x="682" y="489" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">&lt;= 200 tables/batch · 1 GiB RAM · SELECT-only packs</text>
+
+  <!-- Row 5: Multi-Team & UI -->
+  <rect x="24" y="520" width="176" height="86" rx="10" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="40" y="552" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">5. Federation &amp;</text>
+  <text x="40" y="570" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="13" font-weight="700">:8420 UI</text>
+  <text x="40" y="590" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">registry / web/</text>
+
+  <rect x="212" y="520" width="416" height="86" rx="10" fill="#ffffff" stroke="#cc785c" stroke-width="1.3" />
+  <text x="230" y="548" fill="#8f442d" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Isolated projects · Full-graph canvas render</text>
+  <text x="230" y="568" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">No shared Hub contracts or read-only mounts across teams;</text>
+  <text x="230" y="587" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="10">unpaginated accountability · 105 CLI / 111 API ops</text>
+
+  <line x1="632" y1="563" x2="658" y2="563" stroke="#145349" stroke-width="2" marker-end="url(#tn-arr)" />
+
+  <rect x="664" y="520" width="432" height="86" rx="10" fill="#ffffff" stroke="#145349" stroke-width="1.5" />
+  <text x="682" y="548" fill="#145349" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5" font-weight="700">Git Conformance Pack · &lt;= 150-Node LOD UI</text>
+  <text x="682" y="568" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11.5">Copy-on-pin mounted_contracts + vw_port_* + lazy 1-hop</text>
+  <text x="682" y="587" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="10">118 CLI · 125 OpenAPI · 53 MCP · 36 ErrorCodes</text>
+
+  <text x="24" y="626" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="10">Open-DV v2.4.0 · All 15 Data Vault 2.0 invariants, 5-layer DAG &amp; zero-LLM-SQL (OBJ-01) preserved unchanged.</text>
+</svg>

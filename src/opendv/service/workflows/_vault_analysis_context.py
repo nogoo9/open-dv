@@ -31,8 +31,10 @@ from opendv.service._mcp_ports import list_all_project_artifacts, load_source_pr
 from opendv.service._wave_doc_resolve import resolve_sealed_wave_pin
 from opendv.service.workflows._discovery_wave_ops import resolve_wave_record
 from opendv.service.workflows._run_adapters import list_project_runs, validate_project_id_or_error
+from opendv.service.workflows._runtime_ir_blobs import hydrate_attempt_snapshot
 from opendv.service.workflows._vault_decisions import load_effective_active_decisions
 from opendv.service.workflows._vault_helpers import (
+    load_conformance_and_mounts,
     load_wave_waivers_and_assumptions,
     resolve_wave_ontology_rev_id,
 )
@@ -213,6 +215,9 @@ def _resolve_runtime_v6_v8_and_draft(
             if snaps:
                 latest_snap_rec = max(snaps, key=lambda r: (r.seq, r.updated_at))
                 snap = AttemptSnapshotSpec.model_validate_json(latest_snap_rec.payload_json)
+                snap = hydrate_attempt_snapshot(
+                    snap, runtime_store, project_id, project_service=project_service
+                )
                 draft_ir = snap.draft_ir
             if draft_ir is None:
                 matched_res = next(
@@ -242,7 +247,7 @@ def load_vault_analysis_context(
     wave_id: str | None = None,
     limit: int = 50,
     offset: int = 0,
-    include_docs: bool = False,
+    include_docs: bool = True,
     include_draft: bool = False,
     ir_override: CertifiedVaultIR | None = None,
 ) -> VaultAnalysisContext:
@@ -283,6 +288,9 @@ def load_vault_analysis_context(
 
     horizon_assumptions, ontology_waivers, persisted_waivers = (
         load_wave_waivers_and_assumptions(project_service, clean_pid, target_wave)
+    )
+    conformance_pack, mounted_contracts, logical_ports = load_conformance_and_mounts(
+        project_service, clean_pid, target_wave
     )
     prior_wave, prior_ir = _resolve_prior_wave_and_ir(
         project_service, clean_pid, view, target_wave
@@ -341,6 +349,9 @@ def load_vault_analysis_context(
         persisted_waivers=persisted_waivers,
         active_modeling_decisions=tuple(active_decisions),
         real_row_proving=False,
+        conformance_pack=conformance_pack,
+        mounted_contracts=mounted_contracts,
+        logical_ports=logical_ports,
     )
 
     (

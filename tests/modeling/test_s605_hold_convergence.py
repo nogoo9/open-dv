@@ -19,6 +19,7 @@ from tests.helpers import (
     DeterministicMockHarness,
     InMemoryRunCheckpointStore,
     MockTurnScript,
+    extract_prompt_json,
 )
 from tests.modeling.test_engine_steer import _ModelingMockHarness, _build_ambiguous_fixture
 
@@ -115,7 +116,7 @@ async def test_s605_accumulates_hold_answers_and_caps_infinite_clarifications() 
     assert r2.checkpoint is not None
     assert r2.checkpoint.phase == "S6-05"
     assert [q.question_id for q in r2.pending_questions] == ["Q002"]
-    assert json.loads(mock.requests[1].prompt)["hold_answers"] == {
+    assert extract_prompt_json(mock.requests[1].prompt)["hold_answers"] == {
         **s0_answers,
         "Q001": "Answer 1",
     }
@@ -131,7 +132,7 @@ async def test_s605_accumulates_hold_answers_and_caps_infinite_clarifications() 
             )
         )
     )
-    payload_turn3 = json.loads(mock.requests[2].prompt)
+    payload_turn3 = extract_prompt_json(mock.requests[2].prompt)
     assert payload_turn3["hold_answers"] == {
         **s0_answers,
         "Q001": "Answer 1",

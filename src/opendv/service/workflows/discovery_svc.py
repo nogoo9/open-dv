@@ -102,6 +102,7 @@ from opendv.service.workflows._ontology_knowledge_ctx import (
 from opendv.service.workflows._run_adapters import load_latest_run_state
 from opendv.service.workflows._source_doc_pages import load_doc_ir_and_ocr_receipts
 from opendv.service.workflows._staged_merge import merge_staged_candidates
+from opendv.service.workflows._vault_conformance import load_project_conformance_for_grounding
 from opendv.service.workflows.grounding_stateless import (
     build_doc_only_grounding_response,
     ground_ontology_stateless,
@@ -551,8 +552,13 @@ class DiscoveryService:
         )
         if ground_req is None:
             return build_doc_only_grounding_response(source, eff_policy, doc_results)
+        assert req.project_id is not None
+        conf_pack, mounted, ports = await asyncio.to_thread(
+            load_project_conformance_for_grounding, self._project, req.project_id
+        )
         tbl_resp = await ground_columns_orchestrated(
-            ground_req, source=source, harness=harness, budget=STEP4_DEFAULT_BUDGET
+            ground_req, source=source, harness=harness, budget=STEP4_DEFAULT_BUDGET,
+            conformance_pack=conf_pack, mounted_contracts=mounted, logical_ports=ports,
         )
         return tbl_resp.model_copy(update={"documents": doc_results})
 

@@ -97,6 +97,9 @@ def vault_preview(
     focus_entity: Annotated[
         str | None, typer.Option("--focus-entity", help="Focus entity name for lineage slice.")
     ] = None,
+    max_inline_bytes: Annotated[
+        int, typer.Option("--max-inline-bytes", help="Max inline JSON payload bytes.")
+    ] = 262_144,
 ) -> None:
     """Inspect read-only live draft preview for an active or paused Step 6 run."""
 
@@ -118,6 +121,7 @@ def vault_preview(
             limit=limit,
             offset=offset,
             focus_entity=focus_entity,
+            max_inline_bytes=max_inline_bytes,
         )
 
     run_cli_action(ctx, _run, plain_formatter=_fmt_vault_preview)
@@ -203,6 +207,9 @@ def vault_decisions_revise(
     direction: Annotated[
         str, typer.Option("--direction", help="Updated binding modeling direction.")
     ],
+    title: Annotated[
+        str | None, typer.Option("--title", help="Optional updated short decision title.")
+    ] = None,
     rationale: Annotated[
         str | None, typer.Option("--rationale", help="Updated business rationale.")
     ] = None,
@@ -224,6 +231,7 @@ def vault_decisions_revise(
     def _run(client: CliClient) -> ProjectModelingDecision:
         req = ModelingDecisionPatchReq(
             action="revise",
+            title=title,
             custom_direction=direction,
             rationale=rationale,
             scope_entities=list(scope_entity) if scope_entity is not None else None,

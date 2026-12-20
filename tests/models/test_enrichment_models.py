@@ -747,7 +747,7 @@ def test_symmetric_add_and_remove_source_citation_targets() -> None:
 
 def test_staged_candidate_and_wire_dto_extensions() -> None:
     """StagedCandidateSpec, grounding, discovery, and visibility DTOs carry enrichment fields."""
-    assert len(ArtifactKind) == 23
+    assert len(ArtifactKind) == 25
 
     cand_default = StagedCandidateSpec(
         candidate_id="cand-1",

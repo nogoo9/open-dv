@@ -65,6 +65,51 @@ def require_step6_run(
     return state
 
 
+def _has_active_job_lease(runtime_store: RuntimeCoordinationStore, project_id: str) -> bool:
+    return any(
+        lease.lease_kind == "active_job_lease"
+        for lease in runtime_store.list_active_leases(project_id=project_id)
+    )
+
+
+def reconcile_orphaned_step6_state(
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
+    project_id: str,
+    state: RunStateResp,
+) -> RunStateResp:
+    """Reconcile a RUNNING Step 6 state when no active_job_lease is held and a checkpoint exists."""
+    if state.status != "RUNNING":
+        return state
+    if _has_active_job_lease(runtime_store, project_id):
+        return state
+    prior_res = load_cegar_result(runtime_store, project_id, state.run_id)
+    ckpt = ServiceRunCheckpointStore(
+        runtime_store, project_id, project_service=project_service
+    ).load_checkpoint(state.run_id)
+    if prior_res is not None and prior_res.status in ("HOLD_CHECKPOINTED", "UNCERTIFIED_DRAFT"):
+        return state.model_copy(
+            update={
+                "status": prior_res.status,
+                "phase": ckpt.phase if ckpt is not None else state.phase,
+                "pending_questions": (
+                    list(ckpt.pending_questions)
+                    if ckpt is not None
+                    else list(prior_res.pending_questions)
+                ),
+            }
+        )
+    if ckpt is not None:
+        return state.model_copy(
+            update={
+                "status": "HOLD_CHECKPOINTED",
+                "phase": ckpt.phase,
+                "pending_questions": list(ckpt.pending_questions),
+            }
+        )
+    return state
+
+
 def carry_prior_proposals(
     prior_res: DVModelingResult | None,
     current: DVModelingResult,
@@ -425,7 +470,12 @@ def prepare_resume_and_lease(
     """Validate Step 6 Hold state + open wave, claim lease, and prep Hold resume request."""
     check_run_preflight_not_cancelled()
     project_service.get_project_view(project_id)
-    prior_state = require_step6_run(runtime_store, project_id, run_id)
+    prior_state = reconcile_orphaned_step6_state(
+        project_service,
+        runtime_store,
+        project_id,
+        require_step6_run(runtime_store, project_id, run_id),
+    )
     if prior_state.status not in ("HOLD_CHECKPOINTED", "UNCERTIFIED_DRAFT"):
         raise OpenDVError(
             f"Run '{run_id}' cannot accept Hold decisions in status '{prior_state.status}'.",
@@ -577,6 +627,7 @@ __all__ = [
     "prepare_build_turn_and_lease",
     "prepare_horizon_and_lease",
     "prepare_resume_and_lease",
+    "reconcile_orphaned_step6_state",
     "require_open_wave_for_interactive",
     "require_prior_run_wave_mutable",
     "require_step6_run",

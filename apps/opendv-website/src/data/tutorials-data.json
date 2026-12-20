@@ -382,99 +382,261 @@
 		"id": "tut-09-copilot-real-screen",
 		"number": 8,
 		"stageLabel": "Terminal · Pure-CLI Co-Pilot",
-		"title": "Pure-CLI Co-Pilot Real Screen Capture: Skills, Holds, Gate Catch & Live DuckDB",
-		"summary": "Real live Web-TTY screen capture of Claude Code driving Open-DV v2.2.0 via the bundled opendv-copilot skill: exporting skills, running doctor --probe, attaching mixed SQLite/Parquet/PDF/Markdown sources, resolving Clarification Holds and Horizon Steward Interrupts, superseding a sticky V7 decision after Gate V1 DV-STR-011, certifying 48 Data Vault 2.0 entities, and querying live DuckDB information_mart views.",
-		"durationLabel": "08:30",
-		"durationSec": 510,
-		"keyMetric": "Real Web-TTY · 48 entities · 74 PASS · 227 DuckDB rows",
+		"title": "Pure-CLI Co-Pilot Walkthrough: Antigravity (Gemini Helium) & Certified Vault (Olist)",
+		"summary": "Real live Web-TTY screen capture of Antigravity CLI (agy v1.6.1, Gemini Helium High) driving Open-DV v2.4.0 via opendv-copilot with short, natural ask-before-deciding prompts on the public CC0 Olist Brazilian e-commerce dataset: inspecting and redrafting the glossary (43eb17ee710f → 9d954218b532), reviewing trade-offs at every Stage 2 and Stage 3 hold, removing the redundant SellerId edge (ont-1.0.0-b391a39d), adopting textbook DV 2.0 patterns (SAL crosswalk, mas_order_olist_order_payments, 3-way lnk_olist_order_items), certifying wave-1-275b5d87 at Grade A (100.0 / 100, raw 96.06), compiling DuckDB SQL + 29 dbt models, and querying real migrated Olist rows (157 unique buyers, 240 real split payments).",
+		"durationLabel": "10:21",
+		"durationSec": 621,
+		"keyMetric": "agy + Gemini Helium · 26 beats · Grade A 100.0 · wave-1-275b5d87 · 29 dbt models",
 		"routeHint": "/guide?tab=intro",
 		"videoPath": "/video/tutorials/tut-09-copilot-real-screen.mp4",
 		"posterPath": "/video/tutorials/tut-09-copilot-real-screen-poster.webp",
 		"vttPath": "/video/tutorials/tut-09-copilot-real-screen.vtt",
 		"srtPath": "/video/tutorials/tut-09-copilot-real-screen.srt",
 		"interactions": [
-			"Run opendv --json skills list and opendv skills export --target claude --force, inspect data/ sources, and launch Claude Code interactively.",
-			"Run Step 0 preflight (opendv doctor --probe), initialize am_copilot in fibo mode, disable cross_provider_critics to stay on agy, and inspect the 4-source Catalog.",
-			"Approve scanned custody PDF page 4, run Stage 2 ontology construct --wait, resolve Clarification Holds into separate CIK collision scopes, and commit Graph A ont-0.1.0.",
-			"Handle Stage 3 Steward Interrupt V7-Q-001 (Gate V1 DV-STR-011 catch), revise sticky decision to dec-15c795fb (single 6-way ESG link), answer HQ-01..HQ-04, compile & migrate 227 DuckDB rows, and query information_mart.vw_holding13f_current."
+			"Export bundled Open-DV skills into .agents/skills, launch agy --model gemini-helium-high, and open with one short question to profile the 7 Olist CSVs + governance notes.",
+			"Inspect draft glossary 43eb17ee710f before deciding, redraft to 9d954218b532 (97.5% preview coverage), and ask for trade-offs on every Stage 2 key hold.",
+			"Review 39/40 staged columns, collapse duplicate relationships (12 → 7), commit ont-1.0.0-b391a39d, resolve DV-DYN-004, DV-STR-019, DV-STR-018, and both V7 grain holds (mas_* + 3-way Link).",
+			"Accept V8 Horizon defaults to certify wave-1-275b5d87, review the entity map, 6-pillar scorecard, 20 constraints, compile DuckDB + 29 dbt models, migrate locally, and query live Olist rows."
 		],
 		"outputAnalysis": [
-			"Clarification Holds separate holdings_13f.filer_cik and issuers.cik into distinct BKCC collision scopes while achieving 58/58 column coverage in Graph A ont-0.1.0-8ca75696.",
-			"Non-waivable structural gate V1 DV-STR-011 blocks 5 binary ESG links on the same hub; revising sticky decision dec-72f45c0e to dec-15c795fb and Graph A ont-0.1.1-aaa751c8 unifies the 6-way lnk_esg_stewardship_proxy.",
-			"Certified Wave 1 IR wave-1-c0355a87 produces 48 entities across Bronze through Information Marts (74 PASS, 2 ADVISORY, 0 blocking) and loads 227 verified rows into local DuckDB."
+			"Short ask-first prompts uncover real traps before locking decisions: 180 checkout IDs vs. 157 durable buyers, multi-address customer 4c937445 (89253 & 89254), and 240 split-payment lines.",
+			"Textbook DV 2.0 hygiene enforced interactively: hub_customer_surrogate + sal_customer_surrogate crosswalk, 2 isolated PII satellites, mas_order_olist_order_payments, and 3-way lnk_olist_order_items.",
+			"Certified wave-1-275b5d87 scores 100.0 / 100 (Grade A, 96.06 raw before 10 accepted deductions, 78 PASS + 2 WAIVED across 80 checks), compiles DuckDB + 29 dbt models, and verifies 157 buyers & 240 real split payments live."
 		],
 		"beats": [
 			{
 				"id": "beat-1-setup-launch",
-				"label": "Skill Export, Source Inspection & Launch Agent CLI",
-				"timestamp": "00:00",
-				"startSec": 3,
+				"label": "Export Skills, Inspect Olist Files & Launch agy (Helium)",
+				"timestamp": "00:04",
+				"startSec": 4,
 				"endSec": 25,
-				"narration": "Welcome to the Open-DV pure-CLI co-pilot walkthrough, captured live from a real interactive terminal. We list Open-DV's five bundled skills, export them into Claude Code, inspect our four asset-management source files in data, and launch Claude with modal widgets disabled so every checkpoint renders cleanly in Markdown.",
-				"zoomTitle": "Live Shell + Exported Co-Pilot Skills"
+				"narration": "Welcome to the Open-DV pure-CLI co-pilot walkthrough, recorded live in a real terminal on the public Olist e-commerce dataset. We list the bundled skills, export them into Antigravity's agents folder, inspect the seven CSVs and notes, and launch agy with Gemini Helium High.",
+				"zoomTitle": "Live Shell + agy Helium Launch"
 			},
 			{
-				"id": "beat-2-preflight-mode",
-				"label": "Co-Pilot Preflight & Grounding Mode Checkpoint",
+				"id": "beat-2-kickoff",
+				"label": "Natural One-Line Kickoff",
 				"timestamp": "00:25",
 				"startSec": 25,
-				"endSec": 45,
-				"narration": "Loaded with opendv-copilot, the agent runs doctor --probe to verify harnesses and parsing capabilities, explains the three grounding modes—fibo, glossary, and arbitrary—and pauses for our project choice.",
-				"zoomTitle": "Step 0 Preflight & Domain Modes"
+				"endSec": 44,
+				"narration": "Instead of writing a long spec, we start with one short question: where do we start? Gemini Helium verifies Open-DV 2.4.0 and your agy provider, maps all eight files in data, and recommends arbitrary grounding with guided defaults before creating any project.",
+				"zoomTitle": "Short Question & Preflight"
 			},
 			{
-				"id": "beat-3-project-sources",
-				"label": "Create FIBO Project, Attach Structured & Unstructured Sources",
-				"timestamp": "00:45",
-				"startSec": 45,
-				"endSec": 74,
-				"narration": "At Checkpoint 1, we initialize am_copilot in asset_management using fibo mode, disable cross-provider critics to stay on the verified agy harness, and attach SQLite, Parquet, PDF, and Markdown sources—producing a Catalog table that flags scanned page four of the custody guide.",
-				"zoomTitle": "Catalog & Scanned Page 4 Warning"
+				"id": "beat-3-init-and-profile",
+				"label": "Create olist_commerce & Profile Data",
+				"timestamp": "00:44",
+				"startSec": 44,
+				"endSec": 66,
+				"narration": "We name the project olist_commerce and ask if anything looks tricky. Profiling catches six traps right away: customer_id changes per order across 180 orders versus 157 real buyers, single-column key guesses miss composite items and payments, and ZIPs are masked while city and state need review.",
+				"zoomTitle": "Data Profile Card + 6 Traps"
 			},
 			{
-				"id": "beat-4-ontology-discovery",
-				"label": "Approve Scanned Appendix & Stage 2 Ontology Discovery",
-				"timestamp": "01:14",
-				"startSec": 74,
+				"id": "beat-4-discover-glossary",
+				"label": "Run Discovery & Pause at Draft Glossary",
+				"timestamp": "01:06",
+				"startSec": 66,
+				"endSec": 93,
+				"narration": "Next we run concept discovery and pause at the draft glossary before locking vocabulary. Using four turns and 72,564 tokens, Open-DV drafts 38 terms—draft 43eb17ee710f—covering six core concepts, one reference code, six relationships, and 25 field-level terms.",
+				"zoomTitle": "Draft Glossary 43eb17ee710f"
+			},
+			{
+				"id": "beat-5-inspect-glossary",
+				"label": "Inspect Draft Glossary vs. Notes",
+				"timestamp": "01:33",
+				"startSec": 93,
 				"endSec": 115,
-				"narration": "Next, we approve scanned page four and run Stage 2 ontology discovery. Open-DV pauses at two real Clarification Holds—Security's business key and Filer versus Issuer CIK—while Claude inspects real source rows locally in DuckDB before presenting our options.",
-				"zoomTitle": "Stage 2 Holds & Local Row Evidence"
+				"narration": "Before approving, we ask if the draft glossary matches our notes. Gemini Helium spots four subtle gaps: customer_id lumped into Customer aliases, split payments conflated with card installments, missing reference-table warnings, and omitted privacy and nullability notes.",
+				"zoomTitle": "4 Subtle Glossary Gaps"
 			},
 			{
-				"id": "beat-5-holds-and-vault",
-				"label": "Resolve Holds, Commit Graph A & Build DV 2.0 Vault",
+				"id": "beat-6-redraft-glossary",
+				"label": "Redraft Glossary With Fixes",
 				"timestamp": "01:55",
 				"startSec": 115,
-				"endSec": 229,
-				"narration": "We answer the holds by separating filer_cik and issuer cik into distinct collision scopes, validate full coverage across all fifty-eight columns, commit Graph A zero-point-one-point-zero, and launch the Balanced vault build, pausing cleanly at Steward Interrupt V7-Q-001.",
-				"zoomTitle": "Graph A 0.1.0 & Steward Interrupt V7-Q-001"
+				"endSec": 138,
+				"narration": "We ask for a redraft with those fixes. New draft 9d954218b532 boosts preview coverage to 97.5 percent across 40 columns and fixes all four items—while transparently noting two minor wording drops on delivery dates and order items so we can decide knowingly.",
+				"zoomTitle": "Revised Draft 9d954218b532"
 			},
 			{
-				"id": "beat-6-interrupt-duckdb-peek",
-				"label": "Gate V1 DV-STR-011 Catch & Six-Way Proposal",
-				"timestamp": "03:49",
-				"startSec": 229,
-				"endSec": 324,
-				"narration": "Applying the initial five-binary-link suggestion triggers Open-DV's non-waivable structural gate V1 DV-STR-011 for chasm risk and stops safely as an uncertified draft, prompting us to unify the ESG relationships into a single six-way unit-of-work link.",
-				"zoomTitle": "Non-Waivable Gate V1 DV-STR-011 Catch"
+				"id": "beat-6b-approve-glossary",
+				"label": "Approve Glossary & Hit Steward Hold",
+				"timestamp": "02:18",
+				"startSec": 138,
+				"endSec": 163,
+				"narration": "With the key semantics tightened, we approve glossary 9d954218b532 and finish grounding. Open-DV pauses at steward hold run4-cc9ea3a681 with two high-lock-in decisions: the split-payment grain on order payments and the durable key for returning customers.",
+				"zoomTitle": "High-Lock-In Key Hold"
 			},
 			{
-				"id": "beat-7-revise-certify-duckdb",
-				"label": "Revise Sticky Decision & Horizon Interrupts HQ-01..HQ-04",
-				"timestamp": "05:24",
-				"startSec": 324,
+				"id": "beat-7a-ask-s2-tradeoff-1",
+				"label": "Ask Trade-Offs on Stage 2 Holds",
+				"timestamp": "02:43",
+				"startSec": 163,
+				"endSec": 185,
+				"narration": "We ask for trade-offs before deciding. Dropping payment_sequential overwrites 60 concurrent split-payment lines across 240 rows, while keying Customer on customer_id drives repeat-buyer retention down to zero percent across 23 repeat orders—making both choices clear.",
+				"zoomTitle": "Split Payments & Retention"
+			},
+			{
+				"id": "beat-7b-resolve-s2-hold-1",
+				"label": "Resolve Holds & Review Staged Map",
+				"timestamp": "03:05",
+				"startSec": 185,
+				"endSec": 207,
+				"narration": "We accept the recommended keys and grounding completes with 39 of 40 columns staged, one column needing confirmation, and zero unmapped. All three customer location columns are flagged PII, and both OrderItem and OrderPayment carry composite keys.",
+				"zoomTitle": "39/40 Staged · 0 Unmapped"
+			},
+			{
+				"id": "beat-8-review-concepts",
+				"label": "Review Concepts & Column Coverage",
+				"timestamp": "03:27",
+				"startSec": 207,
+				"endSec": 228,
+				"narration": "Asking if anything looks off before commit catches four issues: a radial starburst warning from duplicate inverse edges on Order, product_category_name bound only as a relationship, nullable customer_unique_id, and product_photos_qty mistakenly tagged as an enum.",
+				"zoomTitle": "4 Pre-Commit Concept Issues"
+			},
+			{
+				"id": "beat-8b-fix-concepts",
+				"label": "Apply Concept Fixes & Show Diff",
+				"timestamp": "03:48",
+				"startSec": 228,
+				"endSec": 249,
+				"narration": "We apply those fixes and inspect the diff. Duplicate relationships drop from 12 to 7, customer_unique_id becomes non-null, payment_type gains its enum binding, and product_photos_qty leaves enumerations—while keeping quarantine tags explicit for commit.",
+				"zoomTitle": "12 → 7 Relationships Diff"
+			},
+			{
+				"id": "beat-9-commit-and-build",
+				"label": "Commit Ontology & First Vault Build",
+				"timestamp": "04:09",
+				"startSec": 249,
+				"endSec": 277,
+				"narration": "We commit the ontology and launch a balanced Data Vault build. Run6-45d5d4434e stops as an uncertified draft at attempt four with two blockers: real customer 4c937445 has two postal codes in one load, and the leftover SellerId edge duplicates four OrderItem attributes.",
+				"zoomTitle": "DV-DYN-004 & DV-STR-019"
+			},
+			{
+				"id": "beat-10a-ask-s3-tradeoff-1",
+				"label": "Ask Root-Cause Fix vs. Waiver",
+				"timestamp": "04:37",
+				"startSec": 277,
+				"endSec": 300,
+				"narration": "Asking why, Gemini Helium recommends fixing the root cause rather than waiving DV-STR-019. Because DV-DYN-004 requires a rebuild anyway, dropping the redundant SellerId edge removes permanent waiver debt and keeps links pure—foreign hash keys only.",
+				"zoomTitle": "Zero Waiver Debt Rationale"
+			},
+			{
+				"id": "beat-10b-resolve-s3-hold-1",
+				"label": "Commit ont-1.0.0 & Hit Lookup Rule",
+				"timestamp": "05:00",
+				"startSec": 300,
+				"endSec": 327,
+				"narration": "Committing ont-1.0.0-b391a39d clears DV-STR-019, DV-DYN-004, and PII isolation, introducing a clean Same-As Link crosswalk for customer_id. Only one intentional rule fires: DV-STR-018 because keeping the 71-row category lookup out of Hubs honors our domain notes.",
+				"zoomTitle": "SAL Crosswalk + DV-STR-018"
+			},
+			{
+				"id": "beat-10a-ask-s3-tradeoff-2",
+				"label": "Ask Trade-Off on Category Waiver",
+				"timestamp": "05:27",
+				"startSec": 327,
+				"endSec": 351,
+				"narration": "We ask for the trade-off on DV-STR-018. Recording an audited waiver linked to decision dec-8964be46 documents our design transparently, avoiding a bloated Hub, Satellite, and Mart view just to translate 71 rarely changing Portuguese category codes.",
+				"zoomTitle": "Static ref_* Lookup Waiver"
+			},
+			{
+				"id": "beat-10b-resolve-s3-hold-2",
+				"label": "Waive Lookup & Spot SAL Oscillation",
+				"timestamp": "05:51",
+				"startSec": 351,
+				"endSec": 372,
+				"narration": "After waiving the lookup and tuning PII isolation, runs three and four clear business and privacy checks—but optional bridge and effectivity helpers over sal_customer_surrogate cause a minor column-name oscillation within the four-attempt repair cap.",
+				"zoomTitle": "Optional brg_*/esat_* Noise"
+			},
+			{
+				"id": "beat-10a-ask-s3-tradeoff-3",
+				"label": "Tighten Decision vs. Switch Provider",
+				"timestamp": "06:12",
+				"startSec": 372,
+				"endSec": 392,
+				"narration": "We compare tightening the decision versus switching providers. Dropping optional Wave 1 bridges over the Same-As Link fixes the exact cause with zero data loss, keeping our active agy provider consistent and leaving convenience bridges additive for Wave 2.",
+				"zoomTitle": "Keep agy · Drop Wave 1 Helpers"
+			},
+			{
+				"id": "beat-10b-resolve-s3-hold-3",
+				"label": "Pass V1–V6 & Hit V7 Payment Hold",
+				"timestamp": "06:32",
+				"startSec": 392,
+				"endSec": 417,
+				"narration": "Revising dec-24f30156 pays off immediately: all V1 through V6 checks and DuckDB proofs pass on Attempt 1! The V7 semantic critic then pauses on order payments—recommending a Multi-Active Satellite on hub_order instead of locking a sequence key inside a Hub.",
+				"zoomTitle": "OrderPayment mas_* Question"
+			},
+			{
+				"id": "beat-10a-ask-s3-tradeoff-4",
+				"label": "Ask OrderPayment Grain Trade-Off",
+				"timestamp": "06:57",
+				"startSec": 417,
 				"endSec": 438,
-				"narration": "Resuming the session, Claude supersedes the sticky five-link decision with dec-15c795fb and commits Graph A zero-point-one-point-one. Rebuilding in Balanced mode clears DV-STR-011 and pauses at four Horizon design interrupts—HQ-01 through HQ-04—grounded with live source counts.",
-				"zoomTitle": "Decision dec-15c795fb & HQ-01..HQ-04"
+				"narration": "Asking for the trade-off shows pure Data Vault 2.0 hygiene versus instant convenience: payment_sequential only exists inside an order, so a Multi-Active Satellite prevents a permanent composite Hub lock-in and clears advisory DV-AP-004.",
+				"zoomTitle": "Pure DV 2.0 vs. Composite Hub"
 			},
 			{
-				"id": "beat-8-certify-duckdb-peek",
-				"label": "Certify Vault, Audit Scorecard & Query DuckDB Information Mart",
+				"id": "beat-10b-resolve-s3-hold-4",
+				"label": "Adopt mas_* & Hit V7 OrderItem Hold",
 				"timestamp": "07:18",
 				"startSec": 438,
+				"endSec": 460,
+				"narration": "With OrderPayment moved into mas_order_olist_order_payments, Attempt 1 passes every check again! Now the V7 critic flags the exact parallel on OrderItem: order_item_id is a per-order line counter, offering a textbook three-way Link with degenerate key.",
+				"zoomTitle": "OrderItem 3-Way Link Question"
+			},
+			{
+				"id": "beat-10a-ask-s3-tradeoff-5",
+				"label": "Ask OrderItem Grain Trade-Off",
+				"timestamp": "07:40",
+				"startSec": 460,
+				"endSec": 483,
+				"narration": "We ask why before choosing. Consistent with payments, dropping hub_orderitem produces a clean four-core-entity star—Customer, Order, Product, and Seller—with full pricing history in a Link Satellite, trading easier future item-level links for Wave 1 purity.",
+				"zoomTitle": "4-Entity Star Purity"
+			},
+			{
+				"id": "beat-10b-resolve-s3-hold-5",
+				"label": "Pass V1–V7 & Hit V8 Horizon Review",
+				"timestamp": "08:03",
+				"startSec": 483,
 				"endSec": 510,
-				"narration": "Submitting our four Horizon answers certifies Wave 1 revision wave-1-c0355a87 with forty-eight entities across Bronze through Information Marts and seventy-four passing checks with zero blocking errors. Finally, storage compile, storage migrate loading two hundred twenty-seven rows, and storage query let us peek directly at live holdings inside DuckDB.",
-				"zoomTitle": "Certified 48-Entity Vault & DuckDB Peek"
+				"narration": "Choosing the three-way Link passes V1 through V7 and reaches the final V8 Horizon Critic on run6-ff0dd83c1e. Three future-proofing questions pause for confirmation: local versus global keys, single-active order and seller history, and ingestion-time load_dts tracking.",
+				"zoomTitle": "3 Future-Proofing Assumptions"
+			},
+			{
+				"id": "beat-11a-ask-horizon-1",
+				"label": "Ask Horizon Wave-2 Trade-Offs",
+				"timestamp": "08:30",
+				"startSec": 510,
+				"endSec": 530,
+				"narration": "We check the trade-offs on all three Horizon assumptions. Each recommended default matches what actually exists in our CSVs—keeping TIER_3_LOCAL_SCOPED keys for additive crosswalks, flat 1:1 active views, and load_dts tracking with zero invented timestamps.",
+				"zoomTitle": "Local Keys & load_dts Rationale"
+			},
+			{
+				"id": "beat-11b-accept-horizon-1",
+				"label": "Certify wave-1-275b5d87 (Grade A)",
+				"timestamp": "08:50",
+				"startSec": 530,
+				"endSec": 556,
+				"narration": "Accepting those assumptions certifies wave-1-275b5d87 at grade A, 100.0 out of 100—up from a 96.06 raw score before ten accepted deductions! Out of 80 checks, 78 pass and 2 carry intentional waivers, backed by four active decisions and four audited waivers.",
+				"zoomTitle": "100.0 / 100 · 78 PASS · 2 WAIVED"
+			},
+			{
+				"id": "beat-12-review-vault-outputs",
+				"label": "Review Entity Map, Scorecard & Privacy",
+				"timestamp": "09:16",
+				"startSec": 556,
+				"endSec": 583,
+				"narration": "Here we review the certified entity map, six-pillar scorecard, and 20 lock-in constraints. Customer location stays isolated in sat_customer_olist_customers_pii off hub_customer_surrogate so multi-address buyers never collide, while mas_order_olist_order_payments preserves all 240 payment lines.",
+				"zoomTitle": "20 Constraints & PII Isolation"
+			},
+			{
+				"id": "beat-13-compile-and-query",
+				"label": "Compile DuckDB/dbt & Query Live Rows",
+				"timestamp": "09:43",
+				"startSec": 583,
+				"endSec": 621,
+				"narration": "Finally, Open-DV compiles DuckDB SQL plus 29 dbt models, migrates locally, and runs live queries on our real Olist data: vw_customer_current returns exactly 157 unique buyers with zero PII columns, and mas_order_olist_order_payments holds all 240 real split-payment rows plus one ghost record—including order 009AC365 split across credit card and four vouchers.",
+				"zoomTitle": "157 Buyers · 240 Split Payments"
 			}
 		]
 	}

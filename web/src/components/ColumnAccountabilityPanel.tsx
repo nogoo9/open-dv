@@ -10,21 +10,26 @@ import { api, parseProblemDetails } from "../api/client";
 import type {
 	ColumnAccountabilityEntry,
 	ColumnAccountabilityResp,
-	ColumnExclusionSpec,
 	OntologyConceptDetailResp,
 	OntologyConceptSummary,
-	OntologyDelta,
 	ProblemDetails,
 } from "../api/openapi";
 import { useProjectStore } from "../store/projectStore";
+import {
+	ColumnAccountabilityFilterBar,
+	ColumnAccountabilityPager,
+	ColumnAccountabilitySummary,
+} from "./ColumnAccountabilityControls";
 import { ColumnAccountabilitySections } from "./ColumnAccountabilitySections";
 import {
-	autoPrependStagedConcept,
-	buildManualBindOps,
-	colEntryKey,
-	colPairKey,
-	undoManualColumnAction,
-} from "./ontologyQueueHelpers";
+	applyConfirmSelectedExclusions,
+	applyConfirmTentative,
+	applyManualBind,
+	applyManualExclude,
+	computeQueuedPairs,
+	hasUnsavedAccountabilityChanges,
+} from "./columnAccountabilityHelpers";
+import { colEntryKey, undoManualColumnAction } from "./ontologyQueueHelpers";
 import { TermHint } from "./TermHint";
 
 export interface ColumnAccountabilityPanelProps {
@@ -58,6 +63,11 @@ export function ColumnAccountabilityPanel({
 	const [refreshing, setRefreshing] = useState(false);
 	const [problem, setProblem] = useState<ProblemDetails | null>(null);
 	const [yamlWarning, setYamlWarning] = useState<string | null>(null);
+	const [pageLimit, setPageLimit] = useState(50);
+	const [pageOffset, setPageOffset] = useState(0);
+	const [tableFilter, setTableFilter] = useState("");
+	const [statusFilter, setStatusFilter] = useState("");
+	const [searchFilter, setSearchFilter] = useState("");
 	const [uncheckedKeys, setUncheckedKeys] = useState<Set<string>>(
 		() => new Set(),
 	);
@@ -68,6 +78,7 @@ export function ColumnAccountabilityPanel({
 	const prevOpenRef = useRef(false);
 	const prevProjRef = useRef(projectId);
 	const prevTickRef = useRef(refreshTick);
+	const prevPageRef = useRef({ pageLimit, pageOffset, statusFilter });
 	const dataRef = useRef(data);
 	dataRef.current = data;
 	const detailCacheRef = useRef(detailCache);
@@ -81,6 +92,7 @@ export function ColumnAccountabilityPanel({
 		setUncheckedKeys(new Set());
 		setDetailCache({});
 		setPendingYamlAction(null);
+		setPageOffset(0);
 	}, [projectId, refreshTick]);
 
 	useEffect(() => {
@@ -149,10 +161,16 @@ export function ColumnAccountabilityPanel({
 			prevOpenRef.current = open;
 			return;
 		}
+		const pageChanged =
+			prevPageRef.current.pageLimit !== pageLimit ||
+			prevPageRef.current.pageOffset !== pageOffset ||
+			prevPageRef.current.statusFilter !== statusFilter;
+		prevPageRef.current = { pageLimit, pageOffset, statusFilter };
 		const immediate =
 			!prevOpenRef.current ||
 			prevProjRef.current !== projectId ||
-			prevTickRef.current !== refreshTick;
+			prevTickRef.current !== refreshTick ||
+			pageChanged;
 		prevOpenRef.current = true;
 		prevProjRef.current = projectId;
 		prevTickRef.current = refreshTick;
@@ -172,8 +190,15 @@ export function ColumnAccountabilityPanel({
 					: { operations: ontologyState.pendingOps }),
 				confirmed_exclusions: ontologyState.confirmedExclusions,
 			};
+			const query = {
+				limit: pageLimit,
+				offset: pageOffset,
+				table_id: tableFilter.trim() || undefined,
+				status: statusFilter || undefined,
+				search: searchFilter.trim() || undefined,
+			};
 			void api
-				.previewOntologyAccountability(projectId, req, ac.signal)
+				.previewOntologyAccountability(projectId, req, ac.signal, query)
 				.then((resp) => {
 					if (ac.signal.aborted) return;
 					setData(resp);
@@ -220,6 +245,11 @@ export function ColumnAccountabilityPanel({
 		ontologyState.yamlText,
 		ontologyState.pendingOps,
 		ontologyState.confirmedExclusions,
+		pageLimit,
+		pageOffset,
+		tableFilter,
+		statusFilter,
+		searchFilter,
 	]);
 
 	const ensureConceptDetail = useCallback(
@@ -254,31 +284,9 @@ export function ColumnAccountabilityPanel({
 		parentDetail: OntologyConceptDetailResp | null,
 	) => {
 		runWithYamlGuard(() => {
-			const parentCids = Array.from(
-				new Set([
-					...(parentDetail?.candidate_ids ?? []),
-					...(parentDetail?.summary.candidate_ids ?? []),
-				]),
-			).filter(Boolean);
-			updateOntologyState((prev) => {
-				const committedSet = new Set(prev.committedProposalIds);
-				const needsParent =
-					parentDetail?.summary.layer === "staged" &&
-					parentCids.some((id) => !committedSet.has(id));
-				return autoPrependStagedConcept({
-					prev,
-					stagedOps: parentDetail?.staged_ops ?? [],
-					stagedCandidateIds: parentCids,
-					appendOps: (entry.tentative_ops ?? []) as unknown as OntologyDelta[],
-					extraCommittedIds: entry.tentative_candidate_id
-						? [entry.tentative_candidate_id]
-						: [],
-					autoPrependStaged: needsParent,
-					clearExclusionPairs: new Set([
-						colPairKey(entry.table_id, entry.col_name),
-					]),
-				});
-			});
+			updateOntologyState((prev) =>
+				applyConfirmTentative(prev, entry, parentDetail),
+			);
 			announce(
 				"polite",
 				`Confirmed tentative binding for ${entry.table_id}.${entry.col_name}.`,
@@ -291,37 +299,7 @@ export function ColumnAccountabilityPanel({
 		targetDetail: OntologyConceptDetailResp,
 	) => {
 		runWithYamlGuard(() => {
-			const targetCids = Array.from(
-				new Set([
-					...(targetDetail.candidate_ids ?? []),
-					...(targetDetail.summary.candidate_ids ?? []),
-				]),
-			).filter(Boolean);
-			updateOntologyState((prev) => {
-				const committedSet = new Set(prev.committedProposalIds);
-				const needsParent =
-					targetDetail.summary.layer === "staged" &&
-					targetCids.some((id) => !committedSet.has(id));
-				const cleaned = undoManualColumnAction(prev, entry);
-				const bindOps = buildManualBindOps(
-					entry,
-					targetDetail,
-					cleaned.pendingOps,
-				);
-				return autoPrependStagedConcept({
-					prev: cleaned,
-					stagedOps: targetDetail.staged_ops ?? [],
-					stagedCandidateIds: targetCids,
-					appendOps: bindOps,
-					extraDismissedIds: entry.tentative_candidate_id
-						? [entry.tentative_candidate_id]
-						: [],
-					autoPrependStaged: needsParent,
-					clearExclusionPairs: new Set([
-						colPairKey(entry.table_id, entry.col_name),
-					]),
-				});
-			});
+			updateOntologyState((prev) => applyManualBind(prev, entry, targetDetail));
 			announce(
 				"polite",
 				`Bound ${entry.table_id}.${entry.col_name} to ${targetDetail.summary.concept_name}.`,
@@ -334,38 +312,7 @@ export function ColumnAccountabilityPanel({
 		rationale: string,
 	) => {
 		runWithYamlGuard(() => {
-			updateOntologyState((prev) => {
-				const cleaned = undoManualColumnAction(prev, entry);
-				const pk = colPairKey(entry.table_id, entry.col_name);
-				const nextExclusions: ColumnExclusionSpec[] = [
-					...cleaned.confirmedExclusions.filter(
-						(ex) => colPairKey(ex.table_id, ex.col_name) !== pk,
-					),
-					{
-						source_id: entry.source_id,
-						table_id: entry.table_id,
-						col_name: entry.col_name,
-						category: "user_excluded",
-						rationale,
-						confirmed_by: "human",
-					},
-				];
-				const nextDismissed = entry.tentative_candidate_id
-					? Array.from(
-							new Set([
-								...cleaned.dismissedProposalIds,
-								entry.tentative_candidate_id,
-							]),
-						)
-					: cleaned.dismissedProposalIds;
-				return {
-					...cleaned,
-					draftChannel: "operations",
-					dirty: true,
-					confirmedExclusions: nextExclusions,
-					dismissedProposalIds: nextDismissed,
-				};
-			});
+			updateOntologyState((prev) => applyManualExclude(prev, entry, rationale));
 			announce(
 				"polite",
 				`Excluded ${entry.table_id}.${entry.col_name} as Steward Excluded.`,
@@ -423,33 +370,9 @@ export function ColumnAccountabilityPanel({
 	const confirmSelected = () => {
 		if (checkedSuggestions.length === 0) return;
 		runWithYamlGuard(() => {
-			updateOntologyState((prev) => {
-				const existingByKey = new Map<string, ColumnExclusionSpec>();
-				for (const ex of prev.confirmedExclusions) {
-					existingByKey.set(colEntryKey(ex), ex);
-				}
-				for (const e of checkedSuggestions) {
-					const fallbackRationale = `Confirmed exclusion of ${e.table_id}.${e.col_name} by steward.`;
-					const rationale =
-						e.suggested_rationale && e.suggested_rationale.trim().length >= 15
-							? e.suggested_rationale.trim()
-							: fallbackRationale;
-					existingByKey.set(colEntryKey(e), {
-						source_id: e.source_id,
-						table_id: e.table_id,
-						col_name: e.col_name,
-						category: e.suggested_category ?? "system_audit_metadata",
-						rationale,
-						confirmed_by: "human",
-					});
-				}
-				return {
-					...prev,
-					draftChannel: "operations",
-					dirty: true,
-					confirmedExclusions: Array.from(existingByKey.values()),
-				};
-			});
+			updateOntologyState((prev) =>
+				applyConfirmSelectedExclusions(prev, checkedSuggestions),
+			);
 			announce(
 				"polite",
 				`Confirmed ${checkedSuggestions.length} column exclusion(s).`,
@@ -457,46 +380,12 @@ export function ColumnAccountabilityPanel({
 		});
 	};
 
-	const queuedPairs = useMemo(() => {
-		const pairs = new Set<string>();
-		for (const ex of ontologyState.confirmedExclusions) {
-			pairs.add(colPairKey(ex.table_id, ex.col_name));
-		}
-		for (const op of ontologyState.pendingOps) {
-			if (
-				op.op_type === "AddTableBinding" &&
-				op.rationale.includes("Steward manual column binding")
-			) {
-				pairs.add(colPairKey(op.binding.table_id, op.binding.col_name));
-			}
-		}
-		for (const e of entries) {
-			if (
-				e.tentative_candidate_id &&
-				(ontologyState.committedProposalIds.includes(
-					e.tentative_candidate_id,
-				) ||
-					ontologyState.dismissedProposalIds.includes(e.tentative_candidate_id))
-			) {
-				pairs.add(colPairKey(e.table_id, e.col_name));
-			}
-		}
-		return pairs;
-	}, [
-		entries,
-		ontologyState.confirmedExclusions,
-		ontologyState.pendingOps,
-		ontologyState.committedProposalIds,
-		ontologyState.dismissedProposalIds,
-	]);
+	const queuedPairs = useMemo(
+		() => computeQueuedPairs(entries, ontologyState),
+		[entries, ontologyState],
+	);
 
-	const hasUnsaved =
-		ontologyState.pendingOps.length > 0 ||
-		ontologyState.confirmedExclusions.length > 0 ||
-		ontologyState.committedProposalIds.length > 0 ||
-		ontologyState.dismissedProposalIds.length > 0 ||
-		(ontologyState.draftChannel === "yaml_text" &&
-			ontologyState.yamlText.trim().length > 0);
+	const hasUnsaved = hasUnsavedAccountabilityChanges(ontologyState);
 
 	return (
 		<dialog
@@ -586,49 +475,34 @@ export function ColumnAccountabilityPanel({
 
 				{data && (
 					<div className="stack-md">
-						<div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-							<span className="pill pill-ok">Mapped: {data.mapped_count}</span>
-							<span className="pill pill-sal">
-								Staged — Not Yet Accepted: {data.staged_unaccepted_count ?? 0}
-							</span>
-							<span className="pill pill-warn">
-								Needs Confirmation: {data.needs_confirmation_count ?? 0}
-							</span>
-							<span className="pill pill-warn">
-								Suggested System Exclusion: {data.suggested_exclusion_count}
-							</span>
-							<span
-								className={`pill ${data.unmapped_count > 0 ? "pill-err" : "pill-ok"}`}
-							>
-								Unmapped: {data.unmapped_count}
-							</span>
-							<span className="pill pill-sal">
-								Steward Excluded: {data.confirmed_exclusion_count}
-							</span>
-						</div>
+						<ColumnAccountabilitySummary
+							data={data}
+							hasUnsaved={hasUnsaved}
+							onValidateAndSave={onValidateAndSave}
+						/>
 
-						{data.commit_allowed ? (
-							<div className="banner banner-ok row-between">
-								<span>
-									All {data.total_columns} active source column(s) are accounted
-									for. Ready to validate and save.
-								</span>
-								{hasUnsaved && onValidateAndSave && (
-									<button
-										type="button"
-										className="btn btn-primary btn-sm"
-										onClick={onValidateAndSave}
-									>
-										Validate &amp; Save Changes
-									</button>
-								)}
-							</div>
-						) : (
-							<div className="callout-amber text-sm">
-								Confirm suggestions, confirm tentative matches, or map/exclude
-								remaining columns below before saving.
-							</div>
-						)}
+						<ColumnAccountabilityFilterBar
+							searchFilter={searchFilter}
+							tableFilter={tableFilter}
+							statusFilter={statusFilter}
+							pageLimit={pageLimit}
+							onSearchChange={(val) => {
+								setPageOffset(0);
+								setSearchFilter(val);
+							}}
+							onTableChange={(val) => {
+								setPageOffset(0);
+								setTableFilter(val);
+							}}
+							onStatusChange={(val) => {
+								setPageOffset(0);
+								setStatusFilter(val);
+							}}
+							onLimitChange={(val) => {
+								setPageOffset(0);
+								setPageLimit(val);
+							}}
+						/>
 
 						<ColumnAccountabilitySections
 							needsConfirmEntries={needsConfirmEntries}
@@ -648,6 +522,15 @@ export function ColumnAccountabilityPanel({
 							onManualBind={manualBind}
 							onManualExclude={manualExclude}
 							onUndo={undoColumn}
+						/>
+
+						<ColumnAccountabilityPager
+							offset={pageOffset}
+							limit={pageLimit}
+							entryCount={entries.length}
+							total={data.page?.total ?? entries.length}
+							hasMore={data.page?.has_more ?? false}
+							onOffsetChange={setPageOffset}
 						/>
 					</div>
 				)}

@@ -198,7 +198,7 @@ _ALLOWED_BOUNDARY_PREFIXES = (
     "sr,",
     "sr.asyncio,",
     "ir_mod.tempfile,",
-    "zg.json,",
+    "json,",
     "sg.os,",
     "sqlite_mod.os,",
     "sqlite_mod.uuid,",

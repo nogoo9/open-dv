@@ -651,7 +651,7 @@ def test_startup_sweep_1h_boundary_and_run_events_pruning(tmp_path: Path) -> Non
     )
     now_iso = datetime.now(tz=UTC).isoformat()
     bulk = [
-        ("p-ev", "r1", seq, now_iso, "STAGE_UPDATE", "step6", f'{{"seq": {seq}}}')
+        ("p-ev", "r1", seq, now_iso, "TEXT_DELTA", "step6", f'{{"seq": {seq}}}')
         for seq in range(2, 10_099)
     ]
     conn.executemany(
@@ -669,7 +669,7 @@ def test_startup_sweep_1h_boundary_and_run_events_pruning(tmp_path: Path) -> Non
             seq=10_099,
             run_id="r1",
             ts=now_iso,
-            event_type="STAGE_UPDATE",
+            event_type="TEXT_DELTA",
             step="step6",
             payload={"seq": 10_099},
         ),

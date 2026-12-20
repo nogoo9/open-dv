@@ -349,15 +349,24 @@ async def stream_cli_subprocess_lines(
                                 await proc.stdin.drain()
                         stdin_ok = True
                     finally:
-                        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                        with contextlib.suppress(
+                            BrokenPipeError, ConnectionResetError, asyncio.InvalidStateError
+                        ):
                             proc.stdin.close()
                     if stdin_ok:
                         wait_closed = getattr(proc.stdin, "wait_closed", None)
                         if callable(wait_closed):
+                            wait_task = asyncio.ensure_future(wait_closed())
+                            wait_task.add_done_callback(
+                                lambda t: None if t.cancelled() else t.exception()
+                            )
                             with contextlib.suppress(
-                                BrokenPipeError, ConnectionResetError, OSError, TimeoutError
+                                BrokenPipeError,
+                                ConnectionResetError,
+                                OSError,
+                                asyncio.InvalidStateError,
                             ):
-                                await asyncio.wait_for(wait_closed(), timeout=0.05)
+                                await asyncio.wait({wait_task}, timeout=0.05)
                 assert proc.stdout is not None
                 while True:
                     raw_bytes = await proc.stdout.readline()

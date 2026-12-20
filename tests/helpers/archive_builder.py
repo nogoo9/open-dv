@@ -9,9 +9,10 @@ import unicodedata
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from opendv.models.json_hasher import dumps_jcs_bytes
+from opendv.models.merkle import MerkleArtifactManifest, MerkleEntityKind
 from opendv.models.project import (
     BundleEntryDigest,
     BundleManifest,
@@ -19,6 +20,8 @@ from opendv.models.project import (
     ProjectSettingsSnapshot,
 )
 from opendv.models.sources import SourceSummary
+from opendv.project.stores._sqlite_merkle_hydrate import reassemble_payload_from_leaves
+from opendv.project.stores._sqlite_merkle_parts import is_merkle_manifest_dict
 
 
 class ArchiveFixtureBuilder:
@@ -218,4 +221,41 @@ class ArchiveFixtureBuilder:
         return tampered
 
 
-__all__ = ["ArchiveFixtureBuilder"]
+def hydrate_bundle_artifact_payloads(
+    zf: zipfile.ZipFile, entry_name: str
+) -> list[dict[str, Any]]:
+    """Read artifact envelopes from an `.opendv.zip`, rehydrating any `merkle_v1` manifests."""
+    envelopes: list[dict[str, Any]] = json.loads(zf.read(entry_name).decode("utf-8"))
+    if not any(is_merkle_manifest_dict(env.get("payload")) for env in envelopes):
+        return envelopes
+    blobs_by_sha: dict[str, dict[str, Any]] = {}
+    for member in zf.namelist():
+        if member.startswith("artifacts/blobs/") and member.endswith(".jsonl"):
+            for raw_line in zf.read(member).decode("utf-8").splitlines():
+                if not raw_line.strip():
+                    continue
+                rec = json.loads(raw_line)
+                blobs_by_sha[str(rec["entity_sha256"])] = rec["jcs_json"]
+    out: list[dict[str, Any]] = []
+    for env in envelopes:
+        raw_payload = env.get("payload")
+        if is_merkle_manifest_dict(raw_payload):
+            manifest = MerkleArtifactManifest.model_validate(raw_payload)
+            fetched: dict[MerkleEntityKind, dict[str, dict[str, Any]]] = {
+                ekind: {ekey: blobs_by_sha[esha] for ekey, esha in mapping.items()}
+                for ekind, mapping in manifest.sorted_leaves.items()
+            }
+            out.append(
+                {
+                    **env,
+                    "payload": reassemble_payload_from_leaves(
+                        manifest, fetched, revision_id=str(env["revision_id"])
+                    ),
+                }
+            )
+        else:
+            out.append(env)
+    return out
+
+
+__all__ = ["ArchiveFixtureBuilder", "hydrate_bundle_artifact_payloads"]

@@ -6,26 +6,28 @@ Open-DV is a neuro-symbolic Data Vault 2.0 modeling, evolution, and verification
 
 | Metric | Value | Source of Truth |
 | :--- | :--- | :--- |
-| `Version` | `2.3.0` | `opendv.__version__` (`src/opendv/__init__.py`) |
-| `CLI Subcommands` | `105` | `schemas/v2/cli-spec.json` (`subcommands`) |
-| `CLI Top-Level Entries` | `16` | `14` Typer groups + `2` root commands (`serve`, `doctor`) |
+| `Version` | `2.4.0` | `opendv.__version__` (`src/opendv/__init__.py`) |
+| `CLI Subcommands` | `119` | `schemas/v2/cli-spec.json` (`subcommands`) |
+| `CLI Top-Level Entries` | `17` | `15` Typer groups + `2` root commands (`serve`, `doctor`) |
 | `Storage Targets` | `11` | `8` SQL dialects + `dbt`, `iceberg`, `parquet` (`src/opendv/storage/`) |
-| `ArtifactKinds` | `23` | `ArtifactKind` enum (`src/opendv/models/project_spi.py`) |
-| `Runtime DB Version` | `5` | `RUNTIME_USER_VERSION` (`src/opendv/project/stores/_sqlite_ddl.py`) |
-| `Runtime DB Tables` | `8` | `RUNTIME_DDL` in `.runtime/runtime.sqlite` |
+| `ArtifactKinds` | `25` | `ArtifactKind` enum (`src/opendv/models/project_spi.py`) |
+| `Project DB Tables` | `7` | `PROJECT_DDL` (`USER_VERSION = 1`) in `project.sqlite` |
+| `Runtime DB Version` | `6` | `RUNTIME_USER_VERSION` (`src/opendv/project/stores/_sqlite_schema_ddl.py`) |
+| `Runtime DB Tables` | `9` | `RUNTIME_DDL` in `.runtime/runtime.sqlite` |
+| `Runtime SPI Methods` | `27` | `RuntimeCoordinationStore` (`src/opendv/project/spi.py`) |
 | `ErrorCodes` | `36` | `ErrorCode` enum (`src/opendv/models/errors.py`) |
 | `Harnesses` | `4` | `agy`, `claude-cli`, `claude`, `gemini` (`src/opendv/agents/ports.py`) |
-| `Bundled Public Skills` | `7` | `opendv/skills/` wheel force-includes (`pyproject.toml`) |
+| `Bundled Public Skills` | `8` | `opendv/skills/` wheel force-includes (`pyproject.toml`) |
 
 Imports flow strictly downward across the 5 layers of `src/opendv/` (`models` -> `project` / `parsing` / `grounding` / `sources` / `constraints` / `scoring` / `verifier` / `storage` -> `modeling` / `agents` -> `service` -> `api` / `cli`). Non-`service` layers never import `opendv.project`, `constraints/` and `scoring/` have zero peer imports, and `cli` never imports `api`.
 
 ```mermaid
 flowchart TB
-    L5["Layer 5: Delivery Surfaces<br/>api/ (FastAPI + SSE :8420) · cli/ (Typer + stdio MCP)"]
+    L5["Layer 5: Delivery Surfaces<br/>api/ (FastAPI + SSE :8420) · cli/ (Typer 119 cmds / 17 entries + 53-tool stdio MCP)"]
     L4["Layer 4: Application Orchestration<br/>service/ (OpenDVService, Stage 1-4 Workflows, Bundles, Readiness)"]
     L3["Layer 3: Agentic Synthesis<br/>modeling/ (CEGAR, Sharding, Critics) · agents/ (4 Harnesses)"]
     L2["Layer 2: Pure Domain & State Engines<br/>project/ (ProjectStore, RuntimeStore) · parsing/ · grounding/ · sources/ · constraints/ · scoring/ · verifier/ · storage/"]
-    L1["Layer 1: Pure Contracts & Security<br/>models/ (StrictModel IRs, 36 ErrorCodes, 23 ArtifactKinds, JCS, Security Guards)"]
+    L1["Layer 1: Pure Contracts & Security<br/>models/ (StrictModel IRs, 36 ErrorCodes, 25 ArtifactKinds, JCS, Security Guards)"]
     L5 --> L4
     L4 --> L3
     L4 --> L2
@@ -51,17 +53,17 @@ The React 19 Workbench maps four user-facing lifecycle stages onto the internal 
 
 ### Split SQLite Architecture
 
-*   **Durable Project Store (`project.sqlite`, `PRAGMA user_version = 1`, `5` tables):** Per-project WAL database under `.opendv/projects/<id>/project.sqlite` containing `projects`, `waves`, `wave_pinned_revisions`, `artifacts` (`23` closed `core.*` `ArtifactKind`s including `core.modeling_decision`), and `sources`, protected by OS-level file locks and `lease_fence_epoch` fencing.
-*   **Volatile Runtime Store (`.runtime/runtime.sqlite`, `PRAGMA user_version = 5`, `8` tables):** Disposable workspace coordination database under `.opendv/.runtime/runtime.sqlite` managed via `RuntimeCoordinationStore` (`24` SPI methods) across `leases`, `control_signals`, `run_events`, `run_state_records`, `sample_proof_cache`, `wave_verify_receipts`, `run_draft_previews`, and `pre_seal_brief_cache`.
+*   **Durable Project Store (`project.sqlite`, `PRAGMA user_version = 1`, `7` tables):** Per-project WAL database under `.opendv/projects/<id>/project.sqlite` containing `projects`, `waves`, `wave_pinned_revisions`, `artifacts` (`25` closed `core.*` `ArtifactKind`s including `core.modeling_decision`, `core.conformance_snapshot`, `core.mounted_contract`), `sources`, `entity_blobs`, and `entity_lookup`, protected by OS-level file locks and `lease_fence_epoch` fencing.
+*   **Volatile Runtime Store (`.runtime/runtime.sqlite`, `PRAGMA user_version = 6`, `9` tables):** Disposable workspace coordination database under `.opendv/.runtime/runtime.sqlite` managed via `RuntimeCoordinationStore` (`27` SPI methods) across `leases`, `control_signals`, `run_events`, `run_state_records`, `sample_proof_cache`, `wave_verify_receipts`, `run_draft_previews`, `pre_seal_brief_cache`, and `shard_synthesis_cache`.
 
 ## 3. Four Adoption Surfaces
 
 | Surface | Entry Command | Scope & Notes |
 | :--- | :--- | :--- |
 | **Web Workbench** | `uv run opendv serve` | Loopback FastAPI + W3C SSE (`127.0.0.1:8420`) serving the React 19 SPA (`web/`): Projects Landing, Project Hub, 4 Stages, Run Explorer, Guide (`/guide?tab=intro|whitepaper|glossary`, [`docs/guide/ontology-lifecycle-glossary.md`](./guide/ontology-lifecycle-glossary.md)), and Settings. |
-| **Unified CLI** | `uv run opendv` | `105` leaf subcommands across `16` top-level entries (`14` Typer groups + `serve`, `doctor`) supporting in-process execution, `--api-url`, and `--json` `ProblemDetails`. |
-| **Stdio MCP Server** | `uv run opendv mcp serve` | Unified `stdio` Model Context Protocol server (`--profile project|state|parsing|analysis|all --capability read_only|agent_stage|steward_full`) with `opendv://` resources. |
-| **Bundled Public Skills** | `uv run opendv skills list` | `7` wheel-bundled skills (`opendv-copilot`, `data-vault-2-modeling`, `opendv-modeling`, `opendv-grounding`, `opendv-parsing`, `opendv-constraints`, `opendv-scoring`) exported via `opendv skills export` for external agents. |
+| **Unified CLI** | `uv run opendv` | `119` leaf subcommands across `17` top-level entries (`15` Typer groups + `serve`, `doctor`) supporting in-process execution, `--api-url`, and `--json` `ProblemDetails`. |
+| **Stdio MCP Server** | `uv run opendv mcp serve` | Unified `stdio` Model Context Protocol server (`53` unique tools across `--profile project|state|parsing|analysis|all` x `--capability read_only|agent_stage|steward_full`) with `opendv://` resources. |
+| **Bundled Public Skills** | `uv run opendv skills list` | `8` wheel-bundled skills (`opendv-copilot`, `data-vault-2-modeling`, `opendv-modeling`, `opendv-grounding`, `opendv-parsing`, `opendv-constraints`, `opendv-scoring`, `opendv-conformance`) exported via `opendv skills export` for external agents. |
 
 ## 4. Component, Schema & Design Deep-Links
 
@@ -73,5 +75,6 @@ The React 19 Workbench maps four user-facing lifecycle stages onto the internal 
 | **Vault Constraints** | [`constraints/README.md`](./components/constraints/README.md) | [`constraints/user-guide.md`](./components/constraints/user-guide.md) | [`constraints/contributor-guide.md`](./components/constraints/contributor-guide.md) |
 | **Vault Scoring** | [`scoring/README.md`](./components/scoring/README.md) | [`scoring/user-guide.md`](./components/scoring/user-guide.md) | [`scoring/contributor-guide.md`](./components/scoring/contributor-guide.md) |
 | **Project State & Bundles** | [`project/README.md`](./components/project/README.md) | [`project/user-guide.md`](./components/project/user-guide.md) | [`project/contributor-guide.md`](./components/project/contributor-guide.md) |
+| **Enterprise Conformance** | [`conformance/README.md`](./components/conformance/README.md) | [`conformance/user-guide.md`](./components/conformance/user-guide.md) | [`conformance/contributor-guide.md`](./components/conformance/contributor-guide.md) |
 | **Contracts & CLI** | [`schemas/v2/`](../schemas/v2/) | [`16-cli-reference.md`](./16-cli-reference.md) | [`cli-spec.json`](../schemas/v2/cli-spec.json) · [`openapi.json`](../schemas/v2/openapi.json) |
 | **Historical Design Index** | [`designs/SITEMAP.md`](./designs/SITEMAP.md) | [`platform-workflow-vision.md`](./designs/platform-workflow-vision.md) | See [`docs/designs/SITEMAP.md`](./designs/SITEMAP.md) for active and point-in-time design records |

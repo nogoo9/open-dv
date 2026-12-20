@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from opendv.models.conformance import MountedEntityContractSpec, MountEmissionMode
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import AuditLogRecord
 from opendv.models.json_hasher import CanonicalizationError, sha256_jcs
@@ -61,6 +62,18 @@ from opendv.service.settings_svc import (
     SettingsService,
     _validate_snapshot_governance,
     merge_project_settings_patch,
+)
+from opendv.service.workflows._conformance_mount_svc import (
+    diff_mounted_contracts as _diff_mounted_contracts,
+)
+from opendv.service.workflows._conformance_mount_svc import (
+    list_mounted_contracts as _list_mounted_contracts,
+)
+from opendv.service.workflows._conformance_mount_svc import (
+    mount_conformance_contract as _mount_conformance_contract,
+)
+from opendv.service.workflows._conformance_mount_svc import (
+    upgrade_mounted_contract as _upgrade_mounted_contract,
 )
 from opendv.service.workflows._project_seeds import (
     discover_workspace_seeds,
@@ -503,6 +516,96 @@ class _ProjectFacadeMixin:
                 )
             )
         return self.project_service.get_artifact(clean_pid, revision_id=rev_id)
+
+    def mount_conformance_contract(
+        self,
+        project_id: str,
+        *,
+        role: MountEmissionMode,
+        contract_file: Path | str | None = None,
+        from_bundle: Path | str | None = None,
+        entity_name: str | None = None,
+        wave_id: str | None = None,
+        is_remote_request: bool = False,
+    ) -> list[MountedEntityContractSpec]:
+        """Copy-on-pin a PublishedDomainContract JSON or .opendv.zip into project.sqlite."""
+        return _mount_conformance_contract(
+            self.project_service,
+            _clean_project_id(project_id),
+            role=role,
+            contract_file=contract_file,
+            from_bundle=from_bundle,
+            entity_name=entity_name,
+            wave_id=wave_id,
+            workspace_root=self.workspace_root,
+            is_remote_request=is_remote_request,
+        )
+
+    def list_mounted_contracts(
+        self,
+        project_id: str,
+        *,
+        wave_id: str | None = None,
+        registry_path: Path | str | None = None,
+        is_remote_request: bool = False,
+    ) -> list[dict[str, Any]]:
+        """List mounted contracts with UPSTREAM_WAVE_AVAILABLE advisories."""
+        return _list_mounted_contracts(
+            self.project_service,
+            _clean_project_id(project_id),
+            wave_id=wave_id,
+            registry_path=registry_path,
+            workspace_root=self.workspace_root,
+            is_remote_request=is_remote_request,
+        )
+
+    def diff_mounted_contracts(
+        self,
+        project_id: str,
+        *,
+        contract_file: Path | str | None = None,
+        from_bundle: Path | str | None = None,
+        registry_path: Path | str | None = None,
+        entity_name: str | None = None,
+        wave_id: str | None = None,
+        is_remote_request: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Diff mounted contracts against a contract file, bundle, registry, or snapshot."""
+        return _diff_mounted_contracts(
+            self.project_service,
+            _clean_project_id(project_id),
+            contract_file=contract_file,
+            from_bundle=from_bundle,
+            registry_path=registry_path,
+            entity_name=entity_name,
+            wave_id=wave_id,
+            workspace_root=self.workspace_root,
+            is_remote_request=is_remote_request,
+        )
+
+    def upgrade_mounted_contract(
+        self,
+        project_id: str,
+        *,
+        entity_name: str | None = None,
+        contract_file: Path | str | None = None,
+        from_bundle: Path | str | None = None,
+        registry_path: Path | str | None = None,
+        wave_id: str | None = None,
+        is_remote_request: bool = False,
+    ) -> list[MountedEntityContractSpec]:
+        """Upgrade pinned mounted contracts while enforcing epoch monotonicity."""
+        return _upgrade_mounted_contract(
+            self.project_service,
+            _clean_project_id(project_id),
+            entity_name=entity_name,
+            contract_file=contract_file,
+            from_bundle=from_bundle,
+            registry_path=registry_path,
+            wave_id=wave_id,
+            workspace_root=self.workspace_root,
+            is_remote_request=is_remote_request,
+        )
 
     def close(self) -> None:
         """Close underlying ProjectService stores."""

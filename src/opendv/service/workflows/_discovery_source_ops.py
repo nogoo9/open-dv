@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
-import tempfile
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -48,12 +46,20 @@ from opendv.service.workflows._source_docs import (
     resolve_doc_source_with_digest,
     resolve_local_source_path,
 )
-from opendv.service.workflows._source_docs import (
+from opendv.service.workflows._source_filters import (
     check_databricks_binding as _check_databricks_binding,
+)
+from opendv.service.workflows._source_filters import (
+    profile_reattach_local_or_bytes,
+    resolve_reattach_selected_tables,
 )
 from opendv.service.workflows._vault_proving import (
     ProvingSampleBatch,
+    RuntimeProvingRowStore,
+    create_runtime_proving_row_store,
+    delete_proving_sample_cache,
     profile_structured_with_proving,
+    proving_checkpoints_dir,
     sync_proving_sample_cache,
 )
 from opendv.sources import build_table_index_entries
@@ -313,7 +319,9 @@ def reattach_source_op(
     new_uploaded_relpath: str | None = cfg.uploaded_relpath
     new_opts = dict(req.options) if req.options is not None else dict(cfg.options)
     new_refs = req.secret_refs if req.secret_refs is not None else list(cfg.secret_refs)
-    new_tables = req.selected_tables if req.selected_tables is not None else cfg.selected_tables
+    new_tables = resolve_reattach_selected_tables(req, cfg.selected_tables, workspace_root)
+    sel_patterns = req.select_patterns
+    exc_patterns = req.exclude_patterns
     binary_sha256: str | None = att_env.content_sha256 if att_env is not None else None
     doc_map: DocumentMap | None = (
         DocumentMap.model_validate(dmap_env.payload)
@@ -326,6 +334,20 @@ def reattach_source_op(
     raw_bytes: bytes | None = None
     staged_att_rev_id: str | None = None
     extra_root = opendv_home / "tmp"
+
+    row_store: RuntimeProvingRowStore | None = None
+    ckpt_dir: Path | None = None
+    if kind not in DOC_SOURCE_KINDS:
+        delete_proving_sample_cache(runtime_store, project_id, source_id)
+        if real_row:
+            row_store = create_runtime_proving_row_store(
+                runtime_store,
+                secret_store,
+                project_id,
+                expected_limit=proving_limit,
+                create_salt_if_missing=True,
+            )
+            ckpt_dir = proving_checkpoints_dir(runtime_store, project_id)
 
     if kind == "databricks_uc":
         if req.uri_or_filename is not None:
@@ -355,8 +377,12 @@ def reattach_source_op(
             options=new_opts,
             secret_refs=new_refs,
             selected_tables=new_tables,
+            select_patterns=sel_patterns,
+            exclude_patterns=exc_patterns,
             profile_timeout_seconds=cfg.profile_timeout_seconds,
             access_token=access_token,
+            proving_row_store=row_store,
+            checkpoint_dir=ckpt_dir,
         )
         tables_index = build_table_index_entries(
             new_profile.tables,
@@ -431,49 +457,25 @@ def reattach_source_op(
                 current_uploaded_relpath=new_uploaded_relpath,
             )
 
-        if local_path is not None:
-            new_profile, proving_batch = profile_structured_with_proving(
-                secret_store,
-                project_id,
-                source_id,
-                kind,
-                str(local_path),
-                proving_sample_rows=proving_limit,
-                real_row_proving=real_row,
-                options=new_opts,
-                secret_refs=new_refs,
-                selected_tables=new_tables,
-                profile_timeout_seconds=cfg.profile_timeout_seconds,
-            )
-        else:
-            assert raw_bytes is not None
-            raw_name = Path(src.uri_or_filename).name
-            safe_name = (
-                raw_name if raw_name not in ("", ".", "..") else f"{source_id}.{kind}"
-            )
-            with tempfile.TemporaryDirectory() as tmpdir:
-                base_dir = os.path.realpath(tmpdir)
-                full_path = os.path.normpath(os.path.join(base_dir, safe_name))
-                if not full_path.startswith(base_dir + os.sep):
-                    raise OpenDVError(
-                        f"Unsafe source filename '{src.uri_or_filename}'.",
-                        error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION,
-                    )
-                with open(full_path, "wb") as fh:
-                    fh.write(raw_bytes)
-                new_profile, proving_batch = profile_structured_with_proving(
-                    secret_store,
-                    project_id,
-                    source_id,
-                    kind,
-                    full_path,
-                    proving_sample_rows=proving_limit,
-                    real_row_proving=real_row,
-                    options=new_opts,
-                    secret_refs=new_refs,
-                    selected_tables=new_tables,
-                    profile_timeout_seconds=cfg.profile_timeout_seconds,
-                )
+        new_profile, proving_batch = profile_reattach_local_or_bytes(
+            secret_store=secret_store,
+            project_id=project_id,
+            source_id=source_id,
+            kind=kind,
+            local_path=local_path,
+            raw_bytes=raw_bytes,
+            fallback_filename=src.uri_or_filename,
+            proving_limit=proving_limit,
+            real_row=real_row,
+            options=new_opts,
+            secret_refs=new_refs,
+            selected_tables=new_tables,
+            select_patterns=sel_patterns,
+            exclude_patterns=exc_patterns,
+            timeout_seconds=cfg.profile_timeout_seconds,
+            proving_row_store=row_store,
+            checkpoint_dir=ckpt_dir,
+        )
         locks = active_evolution_locks_for_project(project_service, project_id)
         locked_cols = locked_columns_for_source(locks, source_id, prior_profile.tables)
         by_table_id = {t.table_id: {c.col_name for c in t.columns} for t in new_profile.tables}
@@ -555,5 +557,5 @@ def reattach_source_op(
         pre_commit_guard=pre_commit_guard,
     )
     if proving_batch is not None:
-        sync_proving_sample_cache(runtime_store, proving_batch)
+        sync_proving_sample_cache(runtime_store, proving_batch, proving_row_store=row_store)
     return summary

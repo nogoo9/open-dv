@@ -98,11 +98,11 @@ class CliVisibilityMixin:
         )
 
     def get_ontology_accountability(
-        self, project_id: str, *, wave_id: str | None = None
+        self, project_id: str, **filters: Any
     ) -> ColumnAccountabilityResp:
-        params = _clean_params({"wave_id": wave_id})
+        params = _clean_params(filters)
         return self._call(
-            lambda s: s.get_ontology_accountability(project_id, wave_id=wave_id),
+            lambda s: s.get_ontology_accountability(project_id, **filters),
             ColumnAccountabilityResp,
             "GET",
             proj_route(project_id, "/ontology/accountability"),
@@ -209,6 +209,7 @@ class CliVisibilityMixin:
         limit: int = 50,
         offset: int = 0,
         focus_entity: str | None = None,
+        max_inline_bytes: int | None = None,
     ) -> VaultRunPreviewResp:
         esc_rid = esc_non_blank(run_id, "run_id")
         params = _clean_params(
@@ -218,6 +219,7 @@ class CliVisibilityMixin:
                 "limit": limit,
                 "offset": offset,
                 "focus_entity": focus_entity,
+                "max_inline_bytes": max_inline_bytes,
             }
         )
         return self._call(
@@ -229,6 +231,7 @@ class CliVisibilityMixin:
                 limit=limit,
                 offset=offset,
                 focus_entity=focus_entity,
+                max_inline_bytes=max_inline_bytes,
             ),
             VaultRunPreviewResp,
             "GET",

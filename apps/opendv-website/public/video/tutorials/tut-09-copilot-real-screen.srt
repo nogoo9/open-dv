@@ -1,131 +1,451 @@
 1
-00:00:03,333 --> 00:00:08,228
-Welcome to the Open-DV pure-CLI co-pilot walkthrough, captured live from a
+00:00:04,168 --> 00:00:09,338
+Welcome to the Open-DV pure-CLI co-pilot walkthrough, recorded live in a
 
 2
-00:00:08,228 --> 00:00:09,948
-real interactive terminal.
+00:00:09,338 --> 00:00:13,144
+real terminal on the public Olist e-commerce dataset.
 
 3
-00:00:09,948 --> 00:00:14,976
-We list Open-DV's five bundled skills, export them into Claude Code, inspect
+00:00:13,144 --> 00:00:18,386
+We list the bundled skills, export them into Antigravity's agents folder,
 
 4
-00:00:14,976 --> 00:00:20,003
-our four asset-management source files in data, and launch Claude with modal
+00:00:18,386 --> 00:00:23,628
+inspect the seven CSVs and notes, and launch agy with Gemini Helium High.
 
 5
-00:00:20,003 --> 00:00:24,303
-widgets disabled so every checkpoint renders cleanly in Markdown.
+00:00:25,168 --> 00:00:31,143
+Instead of writing a long spec, we start with one short question: where do we start?
 
 6
-00:00:24,714 --> 00:00:29,231
-Loaded with opendv-copilot, the agent runs doctor --probe to verify
+00:00:31,143 --> 00:00:36,407
+Gemini Helium verifies Open-DV 2.4.0 and your agy provider, maps all eight
 
 7
-00:00:29,231 --> 00:00:34,354
-harnesses and parsing capabilities, explains the three grounding modes—fibo,
+00:00:36,407 --> 00:00:41,386
+files in data, and recommends arbitrary grounding with guided defaults
 
 8
-00:00:34,354 --> 00:00:38,264
-glossary, and arbitrary—and pauses for our project choice.
+00:00:41,386 --> 00:00:43,378
+before creating any project.
 
 9
-00:00:45,381 --> 00:00:50,279
-At Checkpoint 1, we initialize am_copilot in asset_management using fibo
+00:00:43,728 --> 00:00:48,882
+We name the project olist_commerce and ask if anything looks tricky.
 
 10
-00:00:50,279 --> 00:00:55,245
-mode, disable cross-provider critics to stay on the verified agy harness,
+00:00:48,882 --> 00:00:54,641
+Profiling catches six traps right away: customer_id changes per order across
 
 11
-00:00:55,245 --> 00:01:00,212
-and attach SQLite, Parquet, PDF, and Markdown sources—producing a Catalog
+00:00:54,641 --> 00:01:00,326
+180 orders versus 157 real buyers, single-column key guesses miss composite
 
 12
-00:01:00,212 --> 00:01:04,021
-table that flags scanned page four of the custody guide.
+00:01:00,326 --> 00:01:05,858
+items and payments, and ZIPs are masked while city and state need review.
 
 13
-00:01:13,713 --> 00:01:18,779
-Next, we approve scanned page four and run Stage 2 ontology discovery.
+00:01:06,208 --> 00:01:14,402
+Next we run concept discovery and pause at the draft glossary before locking vocabulary.
 
 14
-00:01:18,779 --> 00:01:24,133
-Open-DV pauses at two real Clarification Holds—Security's business key and
+00:01:14,402 --> 00:01:20,454
+Using four turns and 72,564 tokens, Open-DV drafts 38 terms—draft
 
 15
-00:01:24,133 --> 00:01:29,416
-Filer versus Issuer CIK—while Claude inspects real source rows locally in
+00:01:20,454 --> 00:01:26,413
+43eb17ee710f—covering six core concepts, one reference code, six
 
 16
-00:01:29,416 --> 00:01:32,093
-DuckDB before presenting our options.
+00:01:26,413 --> 00:01:30,138
+relationships, and 25 field-level terms.
 
 17
-00:01:54,779 --> 00:02:00,662
-We answer the holds by separating filer_cik and issuer cik into distinct
+00:01:32,784 --> 00:01:37,540
+Before approving, we ask if the draft glossary matches our notes.
 
 18
-00:02:00,662 --> 00:02:06,546
-collision scopes, validate full coverage across all fifty-eight columns,
+00:01:37,540 --> 00:01:42,662
+Gemini Helium spots four subtle gaps: customer_id lumped into Customer
 
 19
-00:02:06,546 --> 00:02:12,348
-commit Graph A zero-point-one-point-zero, and launch the Balanced vault
+00:01:42,662 --> 00:01:47,418
+aliases, split payments conflated with card installments, missing
 
 20
-00:02:12,348 --> 00:02:16,679
-build, pausing cleanly at Steward Interrupt V7-Q-001.
+00:01:47,418 --> 00:01:52,394
+reference-table warnings, and omitted privacy and nullability notes.
 
 21
-00:03:49,254 --> 00:03:54,889
-Applying the initial five-binary-link suggestion triggers Open-DV's
+00:01:55,022 --> 00:01:58,104
+We ask for a redraft with those fixes.
 
 22
-00:03:54,889 --> 00:04:01,112
-non-waivable structural gate V1 DV-STR-011 for chasm risk and stops safely
+00:01:58,104 --> 00:02:03,943
+New draft 9d954218b532 boosts preview coverage to 97.5 percent across 40
 
 23
-00:04:01,112 --> 00:04:07,419
-as an uncertified draft, prompting us to unify the ESG relationships into a
+00:02:03,943 --> 00:02:09,539
+columns and fixes all four items—while transparently noting two minor
 
 24
-00:04:07,419 --> 00:04:10,194
-single six-way unit-of-work link.
+00:02:09,539 --> 00:02:15,622
+wording drops on delivery dates and order items so we can decide knowingly.
 
 25
-00:05:24,437 --> 00:05:30,933
-Resuming the session, Claude supersedes the sticky five-link decision with
+00:02:18,225 --> 00:02:25,841
+With the key semantics tightened, we approve glossary 9d954218b532 and finish grounding.
 
 26
-00:05:30,933 --> 00:05:36,024
-dec-15c795fb and commits Graph A zero-point-one-point-one.
+00:02:25,841 --> 00:02:31,726
+Open-DV pauses at steward hold run4-cc9ea3a681 with two high-lock-in
 
 27
-00:05:36,024 --> 00:05:42,344
-Rebuilding in Balanced mode clears DV-STR-011 and pauses at four Horizon
+00:02:31,726 --> 00:02:38,304
+decisions: the split-payment grain on order payments and the durable key for
 
 28
-00:05:42,344 --> 00:05:48,577
-design interrupts—HQ-01 through HQ-04—grounded with live source counts.
+00:02:38,304 --> 00:02:40,035
+returning customers.
 
 29
-00:07:17,680 --> 00:07:22,402
-Submitting our four Horizon answers certifies Wave 1 revision
+00:02:42,667 --> 00:02:45,561
+We ask for trade-offs before deciding.
 
 30
-00:07:22,402 --> 00:07:28,207
-wave-1-c0355a87 with forty-eight entities across Bronze through Information
+00:02:45,561 --> 00:02:51,044
+Dropping payment_sequential overwrites 60 concurrent split-payment lines
 
 31
-00:07:28,207 --> 00:07:33,160
-Marts and seventy-four passing checks with zero blocking errors.
+00:02:51,044 --> 00:02:56,603
+across 240 rows, while keying Customer on customer_id drives repeat-buyer
 
 32
-00:07:33,160 --> 00:07:38,888
-Finally, storage compile, storage migrate loading two hundred twenty-seven
+00:02:56,603 --> 00:03:02,238
+retention down to zero percent across 23 repeat orders—making both choices
 
 33
-00:07:38,888 --> 00:07:44,770
-rows, and storage query let us peek directly at live holdings inside DuckDB.
+00:03:02,238 --> 00:03:02,847
+clear.
+
+34
+00:03:05,471 --> 00:03:11,062
+We accept the recommended keys and grounding completes with 39 of 40 columns
+
+35
+00:03:11,062 --> 00:03:15,402
+staged, one column needing confirmation, and zero unmapped.
+
+36
+00:03:15,402 --> 00:03:20,920
+All three customer location columns are flagged PII, and both OrderItem and
+
+37
+00:03:20,920 --> 00:03:23,421
+OrderPayment carry composite keys.
+
+38
+00:03:27,460 --> 00:03:32,373
+Asking if anything looks off before commit catches four issues: a radial
+
+39
+00:03:32,373 --> 00:03:36,194
+starburst warning from duplicate inverse edges on Order,
+
+40
+00:03:36,194 --> 00:03:40,288
+product_category_name bound only as a relationship, nullable
+
+41
+00:03:40,288 --> 00:03:45,200
+customer_unique_id, and product_photos_qty mistakenly tagged as an enum.
+
+42
+00:03:47,847 --> 00:03:51,016
+We apply those fixes and inspect the diff.
+
+43
+00:03:51,016 --> 00:03:56,221
+Duplicate relationships drop from 12 to 7, customer_unique_id becomes
+
+44
+00:03:56,221 --> 00:04:01,955
+non-null, payment_type gains its enum binding, and product_photos_qty leaves
+
+45
+00:04:01,955 --> 00:04:06,707
+enumerations—while keeping quarantine tags explicit for commit.
+
+46
+00:04:09,298 --> 00:04:15,153
+We commit the ontology and launch a balanced Data Vault build.
+
+47
+00:04:15,153 --> 00:04:21,764
+Run6-45d5d4434e stops as an uncertified draft at attempt four with two
+
+48
+00:04:21,764 --> 00:04:28,752
+blockers: real customer 4c937445 has two postal codes in one load, and the
+
+49
+00:04:28,752 --> 00:04:34,418
+leftover SellerId edge duplicates four OrderItem attributes.
+
+50
+00:04:37,027 --> 00:04:42,851
+Asking why, Gemini Helium recommends fixing the root cause rather than
+
+51
+00:04:42,851 --> 00:04:44,432
+waiving DV-STR-019.
+
+52
+00:04:44,432 --> 00:04:50,089
+Because DV-DYN-004 requires a rebuild anyway, dropping the redundant
+
+53
+00:04:50,089 --> 00:04:56,079
+SellerId edge removes permanent waiver debt and keeps links pure—foreign
+
+54
+00:04:56,079 --> 00:04:57,327
+hash keys only.
+
+55
+00:04:59,914 --> 00:05:06,361
+Committing ont-1.0.0-b391a39d clears DV-STR-019, DV-DYN-004, and PII
+
+56
+00:05:06,361 --> 00:05:12,998
+isolation, introducing a clean Same-As Link crosswalk for customer_id.
+
+57
+00:05:12,998 --> 00:05:19,634
+Only one intentional rule fires: DV-STR-018 because keeping the 71-row
+
+58
+00:05:19,634 --> 00:05:24,564
+category lookup out of Hubs honors our domain notes.
+
+59
+00:05:27,155 --> 00:05:30,481
+We ask for the trade-off on DV-STR-018.
+
+60
+00:05:30,481 --> 00:05:36,705
+Recording an audited waiver linked to decision dec-8964be46 documents our
+
+61
+00:05:36,705 --> 00:05:43,100
+design transparently, avoiding a bloated Hub, Satellite, and Mart view just
+
+62
+00:05:43,100 --> 00:05:48,045
+to translate 71 rarely changing Portuguese category codes.
+
+63
+00:05:50,694 --> 00:05:55,901
+After waiving the lookup and tuning PII isolation, runs three and four clear
+
+64
+00:05:55,901 --> 00:06:01,107
+business and privacy checks—but optional bridge and effectivity helpers over
+
+65
+00:06:01,107 --> 00:06:05,970
+sal_customer_surrogate cause a minor column-name oscillation within the
+
+66
+00:06:05,970 --> 00:06:07,614
+four-attempt repair cap.
+
+67
+00:06:12,065 --> 00:06:16,381
+We compare tightening the decision versus switching providers.
+
+68
+00:06:16,381 --> 00:06:21,671
+Dropping optional Wave 1 bridges over the Same-As Link fixes the exact cause
+
+69
+00:06:21,671 --> 00:06:26,891
+with zero data loss, keeping our active agy provider consistent and leaving
+
+70
+00:06:26,891 --> 00:06:29,675
+convenience bridges additive for Wave 2.
+
+71
+00:06:32,295 --> 00:06:38,493
+Revising dec-24f30156 pays off immediately: all V1 through V6 checks and
+
+72
+00:06:38,493 --> 00:06:41,247
+DuckDB proofs pass on Attempt 1!
+
+73
+00:06:41,247 --> 00:06:47,015
+The V7 semantic critic then pauses on order payments—recommending a
+
+74
+00:06:47,015 --> 00:06:53,557
+Multi-Active Satellite on hub_order instead of locking a sequence key inside
+
+75
+00:06:53,557 --> 00:06:54,245
+a Hub.
+
+76
+00:06:56,896 --> 00:07:02,561
+Asking for the trade-off shows pure Data Vault 2.0 hygiene versus instant
+
+77
+00:07:02,561 --> 00:07:07,605
+convenience: payment_sequential only exists inside an order, so a
+
+78
+00:07:07,605 --> 00:07:13,502
+Multi-Active Satellite prevents a permanent composite Hub lock-in and clears
+
+79
+00:07:13,502 --> 00:07:14,976
+advisory DV-AP-004.
+
+80
+00:07:17,655 --> 00:07:23,161
+With OrderPayment moved into mas_order_olist_order_payments, Attempt 1
+
+81
+00:07:23,161 --> 00:07:25,127
+passes every check again!
+
+82
+00:07:25,127 --> 00:07:31,026
+Now the V7 critic flags the exact parallel on OrderItem: order_item_id is a
+
+83
+00:07:31,026 --> 00:07:36,846
+per-order line counter, offering a textbook three-way Link with degenerate
+
+84
+00:07:36,846 --> 00:07:37,475
+key.
+
+85
+00:07:40,188 --> 00:07:42,380
+We ask why before choosing.
+
+86
+00:07:42,380 --> 00:07:47,657
+Consistent with payments, dropping hub_orderitem produces a clean
+
+87
+00:07:47,657 --> 00:07:53,827
+four-core-entity star—Customer, Order, Product, and Seller—with full pricing
+
+88
+00:07:53,827 --> 00:07:59,998
+history in a Link Satellite, trading easier future item-level links for Wave
+
+89
+00:07:59,998 --> 00:08:00,728
+1 purity.
+
+90
+00:08:03,380 --> 00:08:09,936
+Choosing the three-way Link passes V1 through V7 and reaches the final V8
+
+91
+00:08:09,936 --> 00:08:12,990
+Horizon Critic on run6-ff0dd83c1e.
+
+92
+00:08:12,990 --> 00:08:19,726
+Three future-proofing questions pause for confirmation: local versus global
+
+93
+00:08:19,726 --> 00:08:26,282
+keys, single-active order and seller history, and ingestion-time load_dts
+
+94
+00:08:26,282 --> 00:08:27,090
+tracking.
+
+95
+00:08:29,884 --> 00:08:33,908
+We check the trade-offs on all three Horizon assumptions.
+
+96
+00:08:33,908 --> 00:08:39,061
+Each recommended default matches what actually exists in our CSVs—keeping
+
+97
+00:08:39,061 --> 00:08:44,426
+TIER_3_LOCAL_SCOPED keys for additive crosswalks, flat 1:1 active views, and
+
+98
+00:08:44,426 --> 00:08:47,814
+load_dts tracking with zero invented timestamps.
+
+99
+00:08:50,434 --> 00:08:57,161
+Accepting those assumptions certifies wave-1-275b5d87 at grade A, 100.0 out
+
+100
+00:08:57,161 --> 00:09:02,900
+of 100—up from a 96.06 raw score before ten accepted deductions!
+
+101
+00:09:02,900 --> 00:09:09,447
+Out of 80 checks, 78 pass and 2 carry intentional waivers, backed by four
+
+102
+00:09:09,447 --> 00:09:13,214
+active decisions and four audited waivers.
+
+103
+00:09:16,079 --> 00:09:21,891
+Here we review the certified entity map, six-pillar scorecard, and 20
+
+104
+00:09:21,891 --> 00:09:23,575
+lock-in constraints.
+
+105
+00:09:23,575 --> 00:09:29,640
+Customer location stays isolated in sat_customer_olist_customers_pii off
+
+106
+00:09:29,640 --> 00:09:35,283
+hub_customer_surrogate so multi-address buyers never collide, while
+
+107
+00:09:35,283 --> 00:09:40,589
+mas_order_olist_order_payments preserves all 240 payment lines.
+
+108
+00:09:43,269 --> 00:09:50,779
+Finally, Open-DV compiles DuckDB SQL plus 29 dbt models, migrates locally,
+
+109
+00:09:50,779 --> 00:09:58,188
+and runs live queries on our real Olist data: vw_customer_current returns
+
+110
+00:09:58,188 --> 00:10:03,466
+exactly 157 unique buyers with zero PII columns, and
+
+111
+00:10:03,466 --> 00:10:10,874
+mas_order_olist_order_payments holds all 240 real split-payment rows plus
+
+112
+00:10:10,874 --> 00:10:18,486
+one ghost record—including order 009AC365 split across credit card and four
+
+113
+00:10:18,486 --> 00:10:19,399
+vouchers.

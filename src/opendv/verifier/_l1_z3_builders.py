@@ -8,7 +8,11 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
-from opendv.models.business_vault import BusinessRuleSatSpec, DraftBusinessRuleSatSpec
+from opendv.models.business_vault import (
+    BusinessRuleSatSpec,
+    DraftBusinessRuleSatSpec,
+    DraftMartViewSpec,
+)
 from opendv.models.vault_ir import (
     DecimalType,
     DraftField,
@@ -167,6 +171,10 @@ def build_z3_z4_specs(
     prior_fids: Mapping[str, Mapping[str, int]],
     hwm_map: Mapping[str, int],
     draft_pits: Sequence[DraftPitSpec] = (),
+    draft_marts: Sequence[DraftMartViewSpec] = (),
+    ref_hubs: Sequence[CertifiedHubSpec] = (),
+    ref_links: Sequence[CertifiedLinkSpec] = (),
+    prior_sats: Sequence[CertifiedSatelliteSpec] = (),
 ) -> tuple[list[PitBridgeSpec], list[MartViewSpec]]:
     """Build Z3 PIT / ESAT_INTERVALS and Z4 information_mart.vw_* MartViewSpec objects."""
     from opendv.verifier._l1_zone_builders import assign_ir_fields
@@ -286,7 +294,9 @@ def build_z3_z4_specs(
                 )
             )
 
-    hubs_by_name = {h.hub_name: h for h in hubs_cert}
+    hubs_by_name = {**{h.hub_name: h for h in ref_hubs}, **{h.hub_name: h for h in hubs_cert}}
+    all_links_by_name = {**{lk.link_name: lk for lk in ref_links}, **links_by_name}
+    all_planned_hubs = planned_hubs | {h.hub_name for h in ref_hubs if h.is_planned_concept}
     seen_pit_names = {pb.object_name for pb in pit_bridges}
     seen_pit_roots = {(pb.root_hub, pb.root_entity_kind) for pb in pit_bridges}
     for dp in draft_pits:
@@ -296,9 +306,9 @@ def build_z3_z4_specs(
         ):
             continue
         if dp.root_entity_kind == "LINK":
-            lnk_opt = links_by_name.get(dp.root_entity)
+            lnk_opt = all_links_by_name.get(dp.root_entity)
             if lnk_opt is not None and any(
-                p.hub_name in planned_hubs for p in lnk_opt.participants
+                p.hub_name in all_planned_hubs for p in lnk_opt.participants
             ):
                 continue
             if lnk_opt is not None:
@@ -347,6 +357,22 @@ def build_z3_z4_specs(
                 marts.append(
                     _build_esat_interval_mart(sat, lnk, prior_fids=prior_fids, hwm_map=hwm_map)
                 )
+
+    if draft_marts:
+        from opendv.verifier._l1_promote_helpers import lower_draft_marts
+
+        marts.extend(
+            lower_draft_marts(
+                draft_marts,
+                existing_view_names={mv.view_name for mv in marts},
+                hubs_by_name=hubs_by_name,
+                links_by_name=all_links_by_name,
+                sats_cert=sats_cert,
+                prior_sats=prior_sats,
+                prior_fids=prior_fids,
+                hwm_map=hwm_map,
+            )
+        )
 
     return pit_bridges, marts
 

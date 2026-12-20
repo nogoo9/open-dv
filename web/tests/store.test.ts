@@ -1231,4 +1231,48 @@ describe("ProblemDetails, Readiness, Step 7 Gate & Thin-Client Guards", () => {
 		await bootPromise;
 		expect(useProjectStore.getState().projectsSummary).toEqual([]);
 	});
+
+	test("hydrateProjectShell immediately clears previous project state while fetching new project", async () => {
+		useProjectStore.setState({
+			activeProject: mkProject("olist_commerce"),
+			sources: [
+				{
+					source_id: "src-1",
+					name: "orders.csv",
+				} as unknown as import("../src/api/openapi").SourceSummary,
+			],
+			documentMaps: [
+				{
+					doc_id: "doc-1",
+				} as unknown as import("../src/api/openapi").DocumentMap,
+			],
+		});
+		let releaseNew!: () => void;
+		const gate = new Promise<void>((res) => {
+			releaseNew = res;
+		});
+		globalThis.fetch = (async (u: RequestInfo | URL) => {
+			const s = String(u);
+			await gate;
+			if (s.endsWith("/sources") || s.endsWith("/map") || s.endsWith("/runs")) {
+				return new Response("[]", {
+					headers: { "content-type": "application/json" },
+				});
+			}
+			return new Response(JSON.stringify(mkProject("fresh_proj")), {
+				headers: { "content-type": "application/json" },
+			});
+		}) as unknown as typeof fetch;
+
+		const p = useProjectStore.getState().hydrateProjectShell("fresh_proj");
+		const mid = useProjectStore.getState();
+		expect(mid.activeProject).toBeNull();
+		expect(mid.sources).toEqual([]);
+		expect(mid.documentMaps).toEqual([]);
+		releaseNew();
+		await p;
+		expect(useProjectStore.getState().activeProject?.project_id).toBe(
+			"fresh_proj",
+		);
+	});
 });

@@ -11,6 +11,11 @@ from typing import Any, cast
 
 import httpx
 
+from opendv.agents._cli_env import is_billing_error
+from opendv.agents._runner_concurrency import (
+    RunnerConcurrencyControl,
+    is_rate_limit_error,
+)
 from opendv.agents._sdk_helpers import (
     SdkProvider,
     build_sdk_turn_result,
@@ -24,6 +29,7 @@ from opendv.agents._sdk_helpers import (
 )
 from opendv.agents.cli_subprocess_base import (
     build_stateless_turn_prompt,
+    is_auth_error,
     redact_telemetry_text,
     validate_cli_structured_output,
 )
@@ -150,34 +156,63 @@ def _check_hold_result(
     )
 
 
+async def _call_sdk_raw(provider: SdkProvider, client: Any, payload: dict[str, Any]) -> Any:
+    if provider == "claude":
+        res = client.messages.create(**payload)
+        return await res if inspect.isawaitable(res) else res
+    aio_models = getattr(getattr(client, "aio", None), "models", None)
+    aio_gen = getattr(aio_models, "generate_content", None)
+    if callable(aio_gen):
+        res = aio_gen(**payload)
+        return await res if inspect.isawaitable(res) else res
+    gen_fn = client.models.generate_content
+    if inspect.iscoroutinefunction(gen_fn):
+        return await gen_fn(**payload)
+    res = await asyncio.to_thread(gen_fn, **payload)
+    return await res if inspect.isawaitable(res) else res
+
+
 async def _invoke_model_once(
     provider: SdkProvider,
     client: Any,
     payload: dict[str, Any],
     sdk_errors: tuple[type[BaseException], ...],
     run_id: str,
+    *,
+    concurrency: RunnerConcurrencyControl | None = None,
+    catch_types: tuple[type[BaseException], ...] = (),
 ) -> Any:
-    try:
-        if provider == "claude":
-            res = client.messages.create(**payload)
-            return await res if inspect.isawaitable(res) else res
-        aio_models = getattr(getattr(client, "aio", None), "models", None)
-        aio_gen = getattr(aio_models, "generate_content", None)
-        if callable(aio_gen):
-            res = aio_gen(**payload)
-            return await res if inspect.isawaitable(res) else res
-        gen_fn = client.models.generate_content
-        if inspect.iscoroutinefunction(gen_fn):
-            return await gen_fn(**payload)
-        res = await asyncio.to_thread(gen_fn, **payload)
-        return await res if inspect.isawaitable(res) else res
-    except sdk_errors as exc:
-        msg = redact_telemetry_text(str(exc))[:300]
-        raise OpenDVError(
-            f"SDK invocation failed for provider '{provider}': {msg}",
-            error_code=ErrorCode.AGENT_EXECUTION_FAILED,
-            run_id=run_id,
-        ) from exc
+    eff_errors = tuple(dict.fromkeys([*sdk_errors, *catch_types]))
+    max_retries = concurrency.max_rate_limit_retries if concurrency is not None else 0
+    for rl_attempt in range(max_retries + 1):
+        try:
+            if concurrency is not None:
+                async with concurrency.acquire():
+                    return await _call_sdk_raw(provider, client, payload)
+            return await _call_sdk_raw(provider, client, payload)
+        except eff_errors as exc:
+            billing_err = is_billing_error(exc)
+            if (
+                concurrency is not None
+                and rl_attempt < max_retries
+                and not billing_err
+                and not is_auth_error(exc, provider=provider)
+                and is_rate_limit_error(exc)
+            ):
+                await concurrency.sleep(concurrency.backoff_delay(rl_attempt, exc))
+                continue
+            msg = redact_telemetry_text(str(exc))[:300]
+            err_code = (
+                ErrorCode.AGENT_NOT_CONFIGURED
+                if not billing_err and is_auth_error(exc, provider=provider)
+                else ErrorCode.AGENT_EXECUTION_FAILED
+            )
+            raise OpenDVError(
+                f"SDK invocation failed for provider '{provider}': {msg}",
+                error_code=err_code,
+                run_id=run_id,
+                context={"reason": "billing_exhausted"} if billing_err else None,
+            ) from exc
 
 
 def _assert_budget_available(turns_used: int, tot_tok: int, request: AgentTurnRequest) -> None:
@@ -210,6 +245,8 @@ async def _run_claude_loop(
     sdk_errors: tuple[type[BaseException], ...],
     event_sink: RunEventSink | None,
     seq_ref: list[int],
+    concurrency: RunnerConcurrencyControl | None = None,
+    catch_types: tuple[type[BaseException], ...] = (),
 ) -> AgentTurnResult:
     claude_tools = [
         {"name": t["name"], "description": t["description"], "input_schema": t["input_schema"]}
@@ -242,7 +279,15 @@ async def _run_claude_loop(
         if request.system_instructions.strip():
             kwargs["system"] = request.system_instructions.strip()
 
-        resp = await _invoke_model_once("claude", client, kwargs, sdk_errors, request.run_id)
+        resp = await _invoke_model_once(
+            "claude",
+            client,
+            kwargs,
+            sdk_errors,
+            request.run_id,
+            concurrency=concurrency,
+            catch_types=catch_types,
+        )
         t_text, tin, tout, ttot, _ = extract_sdk_text_and_usage(resp)
         in_tot, out_tot = in_tot + tin, out_tot + tout
         tot_tok += ttot if ttot > 0 else (tin + tout)
@@ -353,6 +398,8 @@ async def _run_gemini_loop(
     sdk_errors: tuple[type[BaseException], ...],
     event_sink: RunEventSink | None,
     seq_ref: list[int],
+    concurrency: RunnerConcurrencyControl | None = None,
+    catch_types: tuple[type[BaseException], ...] = (),
 ) -> AgentTurnResult:
     decls = [
         {
@@ -385,6 +432,8 @@ async def _run_gemini_loop(
             {"model": model_id, "contents": contents, "config": cfg},
             sdk_errors,
             request.run_id,
+            concurrency=concurrency,
+            catch_types=catch_types,
         )
         _, tin, tout, ttot, _ = extract_sdk_text_and_usage(resp)
         in_tot, out_tot = in_tot + tin, out_tot + tout
@@ -425,7 +474,13 @@ async def _run_gemini_loop(
                     "config": ext_cfg,
                 }
                 ext_resp = await _invoke_model_once(
-                    "gemini", client, ext_payload, sdk_errors, request.run_id
+                    "gemini",
+                    client,
+                    ext_payload,
+                    sdk_errors,
+                    request.run_id,
+                    concurrency=concurrency,
+                    catch_types=catch_types,
                 )
                 t_text, tin2, tout2, ttot2, _ = extract_sdk_text_and_usage(ext_resp)
                 in_tot, out_tot = in_tot + tin2, out_tot + tout2
@@ -511,6 +566,8 @@ async def run_sdk_mcp_loop(
     seq_ref: list[int],
     mcp_session_factory: McpSessionFactory | None,
     sdk_errors: tuple[type[BaseException], ...],
+    concurrency: RunnerConcurrencyControl | None = None,
+    catch_types: tuple[type[BaseException], ...] = (),
 ) -> AgentTurnResult:
     """Execute bounded multi-turn Step 4 SDK MCP loop over StreamableHTTP."""
     assert request.broker_url is not None and request.role_token is not None
@@ -533,6 +590,8 @@ async def run_sdk_mcp_loop(
             sdk_errors=sdk_errors,
             event_sink=event_sink,
             seq_ref=seq_ref,
+            concurrency=concurrency,
+            catch_types=catch_types,
         )
 
 

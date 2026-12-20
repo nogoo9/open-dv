@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import itertools
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections import defaultdict
+from collections.abc import Collection, Mapping, Sequence
 from functools import lru_cache
 from typing import Any, Final, Literal
 
@@ -31,6 +32,7 @@ _COMPOSITE_GENERIC_TOKS: Final[frozenset[str]] = frozenset(
 )
 _MAX_COMPOSITE_TUPLES: Final[int] = 16
 _MIN_POS_CONTAINMENT: Final[float] = 0.65
+_MAX_COMP_POSTING_LIST: Final[int] = 100
 
 
 @lru_cache(maxsize=8192)
@@ -136,6 +138,7 @@ def evaluate_composite_fks(
     single_valid_pairs: set[tuple[str, str, str, str]],
     *,
     salt_bytes: bytes,
+    composite_candidate_pairs: Collection[tuple[str, str]] | None = None,
 ) -> list[PkContainmentOverlap]:
     """Evaluate arity 2..4 composite FK->PK containment using top-K candidate tuples."""
     targets: list[tuple[str, TableProfile, bool, tuple[str, ...], set[int], int]] = []
@@ -161,23 +164,81 @@ def evaluate_composite_fks(
     if not targets:
         return []
 
+    target_idx_by_id = {r_tbl.table_id: idx for idx, (_, r_tbl, _, _, _, _) in enumerate(targets)}
+    single_targets_by_left: dict[str, set[int]] = defaultdict(set)
+    for lt_id, _lc, rt_id, _rc in single_valid_pairs:
+        if (t_idx := target_idx_by_id.get(rt_id)) is not None:
+            single_targets_by_left[lt_id].add(t_idx)
+    if composite_candidate_pairs:
+        for lt_id, rt_id in composite_candidate_pairs:
+            if (t_idx := target_idx_by_id.get(rt_id)) is not None:
+                single_targets_by_left[lt_id].add(t_idx)
+
+    declared_targets_by_ref: dict[str, set[int]] = defaultdict(set)
+    comp_digest_idx: dict[int, list[int]] = defaultdict(list)
+    comp_norm_idx: dict[int, list[int]] = defaultdict(list)
+    overflow_digests: set[int] = set()
+    overflow_norm: set[int] = set()
+    for t_idx, (_, r_tbl, _, r_pk_names, _, _) in enumerate(targets):
+        r_cols_map = col_by_tbl.get(r_tbl.table_id, {})
+        r_entries = [r_cols_map[rn] for rn in r_pk_names if rn in r_cols_map]
+        if len(r_entries) != len(r_pk_names):
+            continue
+        for rn in r_pk_names:
+            declared_targets_by_ref[f"{r_tbl.table_name}.{rn}"].add(t_idx)
+        # Composite PKs lacking any unary target column never appear in single_valid_pairs.
+        if not any(re_entry.is_target for re_entry in r_entries):
+            best_pk = max(r_entries, key=lambda e: (len(e.digests), e.col.col_name))
+            for d in best_pk.digests:
+                if d in overflow_digests:
+                    continue
+                bucket = comp_digest_idx[d]
+                bucket.append(t_idx)
+                if len(bucket) > _MAX_COMP_POSTING_LIST:
+                    del comp_digest_idx[d]
+                    overflow_digests.add(d)
+            for nd in best_pk.numeric_norm_digests:
+                if nd in overflow_norm:
+                    continue
+                nbucket = comp_norm_idx[nd]
+                nbucket.append(t_idx)
+                if len(nbucket) > _MAX_COMP_POSTING_LIST:
+                    del comp_norm_idx[nd]
+                    overflow_norm.add(nd)
+
     out: list[PkContainmentOverlap] = []
     for l_src, l_tbl, l_comp in table_entries:
-        l_rows = rows_by_table.get(l_tbl.table_id, ())
-        if not l_rows:
-            continue
         l_cols_map = col_by_tbl.get(l_tbl.table_id, {})
         usable_cols = [
             c for c in l_tbl.columns if not should_skip_column(c) and c.col_name in l_cols_map
         ]
-        for r_src, r_tbl, r_comp, r_pk_names, r_digests, r_valid_rows in targets:
+        cand_idxs: set[int] = set(single_targets_by_left.get(l_tbl.table_id, ()))
+        for lc in usable_cols:
+            if lc.fk_ref and (decl_idxs := declared_targets_by_ref.get(lc.fk_ref)):
+                cand_idxs.update(decl_idxs)
+            l_entry = l_cols_map[lc.col_name]
+            for d in l_entry.digests:
+                if hits := comp_digest_idx.get(d):
+                    cand_idxs.update(hits)
+            if l_entry.has_zero_padded_digits or l_entry.type_family == "NUMERIC":
+                for nd in l_entry.numeric_norm_digests:
+                    if nhits := comp_norm_idx.get(nd):
+                        cand_idxs.update(nhits)
+        cand_idxs.discard(target_idx_by_id.get(l_tbl.table_id, -1))
+        if not cand_idxs:
+            continue
+        l_rows = rows_by_table.get(l_tbl.table_id, ())
+        if not l_rows:
+            continue
+        for t_idx in sorted(cand_idxs):
+            r_src, r_tbl, r_comp, r_pk_names, r_digests, r_valid_rows = targets[t_idx]
             if l_tbl.table_id == r_tbl.table_id:
                 continue
             r_cols_map = col_by_tbl.get(r_tbl.table_id, {})
             r_entries = [r_cols_map[rn] for rn in r_pk_names if rn in r_cols_map]
             if len(r_entries) != len(r_pk_names):
                 continue
-            r_rows = rows_by_table.get(r_tbl.table_id, ())
+            r_rows: Sequence[Mapping[str, Any]] | None = None
             min_hashes = 2 if r_tbl.row_count_est <= 25 else 5
             per_pos: list[list[tuple[int, str, bool, int]]] = []
             possible = True
@@ -288,6 +349,8 @@ def evaluate_composite_fks(
             norm_r_cache: dict[tuple[bool, ...], tuple[set[int], int]] = {}
             for _, l_names, norm_slots, lex_scores in scored_tuples[:_MAX_COMPOSITE_TUPLES]:
                 if any(norm_slots):
+                    if r_rows is None:
+                        r_rows = rows_by_table.get(r_tbl.table_id, ())
                     if r_rows:
                         cached_r = norm_r_cache.get(norm_slots)
                         if cached_r is None:

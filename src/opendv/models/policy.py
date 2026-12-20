@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -43,6 +44,9 @@ class HarnessBudget(BaseModel):
     timeout_seconds: int = Field(ge=1)
     max_broker_calls: int = Field(default=200, ge=1)
     max_tool_payload_bytes: int = Field(default=65536, ge=1)
+    synthesis_pool_tokens: int | None = Field(default=None, ge=1)
+    repair_pool_tokens: int | None = Field(default=None, ge=1)
+    critic_pool_tokens: int | None = Field(default=None, ge=1)
 
 
 STEP4_DEFAULT_BUDGET = HarnessBudget(
@@ -154,6 +158,32 @@ def compute_deterministic_energy(v1_v6_fail: int, blocking_v6b_fail: int) -> int
     return 100 * v1_v6_fail + 10 * blocking_v6b_fail
 
 
+def scale_budget_by_dirty_columns(
+    base: HarnessBudget,
+    dirty_column_count: int,
+) -> HarnessBudget:
+    """Scale HarnessBudget proportionally to dirty columns with 55/25/20 token pools."""
+    if dirty_column_count < 0:
+        raise ValueError("dirty_column_count must be non-negative")
+    scale = max(1, math.ceil(dirty_column_count / 150))
+    max_turns = min(50_000, max(base.max_turns, base.max_turns + 4 * scale))
+    max_tokens = min(100_000_000, max(base.max_tokens, 30_000 * scale))
+    timeout_seconds = min(86_400, max(base.timeout_seconds, 120 * scale))
+    synthesis_pool_tokens = (max_tokens * 55) // 100
+    repair_pool_tokens = (max_tokens * 25) // 100
+    critic_pool_tokens = max_tokens - synthesis_pool_tokens - repair_pool_tokens
+    return HarnessBudget(
+        max_turns=max_turns,
+        max_tokens=max_tokens,
+        timeout_seconds=timeout_seconds,
+        max_broker_calls=base.max_broker_calls,
+        max_tool_payload_bytes=base.max_tool_payload_bytes,
+        synthesis_pool_tokens=synthesis_pool_tokens,
+        repair_pool_tokens=repair_pool_tokens,
+        critic_pool_tokens=critic_pool_tokens,
+    )
+
+
 __all__ = [
     "AGENT_PACK_IDS",
     "BALANCED_BLOCKING_V6B_RULES",
@@ -168,4 +198,5 @@ __all__ = [
     "V8Mode",
     "compute_cegar_energy",
     "compute_deterministic_energy",
+    "scale_budget_by_dirty_columns",
 ]

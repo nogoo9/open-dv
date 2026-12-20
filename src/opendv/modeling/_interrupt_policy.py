@@ -4,19 +4,25 @@ from __future__ import annotations
 
 import re
 from collections.abc import Collection, Iterable, Sequence
-from typing import Any, Literal
+from typing import Literal
 
-from opendv.modeling.models import preserve_v7_waivers
-from opendv.modeling.token_utils import count_tokens
-from opendv.models.diagnostics import ClarificationQuestion
-from opendv.models.modeling_decisions import (
-    MAX_PROJECT_DECISIONS_TOKENS,
-    ProjectModelingDecision,
+from opendv.modeling._decision_selection import (
+    format_decision_for_prompt,
+    select_decisions_for_ir,
+    select_decisions_for_ir_with_dropped,
+    select_decisions_for_prompt,
+    select_decisions_for_prompt_with_dropped,
+    select_decisions_for_shard,
+    select_decisions_for_shard_with_dropped,
+    select_decisions_for_synthesis,
+    select_decisions_for_synthesis_with_dropped,
 )
-from opendv.models.modeling_preferences import ModelingPreferences
+from opendv.modeling.models import preserve_v7_waivers
+from opendv.models.diagnostics import ClarificationQuestion
+from opendv.models.modeling_decisions import ProjectModelingDecision
+from opendv.models.modeling_preferences import ModelingPreferences, ProvingRowStorePort
 from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import CegarPolicy
-from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir import DraftVaultIR
 from opendv.models.vault_ir_certified import CertifiedVaultIR
 from opendv.models.wire_dtos_vault import SemanticCriticVerdict
@@ -88,144 +94,6 @@ def deduplicate_clarifications(
         if max_items is not None and len(out) >= max_items:
             break
     return out
-
-
-def format_decision_for_prompt(decision: ProjectModelingDecision) -> str:
-    """Format a durable ProjectModelingDecision into a compact prompt line."""
-    choice = (
-        decision.custom_direction
-        or decision.selected_option_label
-        or decision.selected_option_id
-        or ""
-    ).strip()
-    scope_parts = [*decision.scope_entities, *decision.scope_tables, *decision.scope_concepts]
-    scope = f" [scope: {', '.join(scope_parts)}]" if scope_parts else " [scope: global]"
-    cat = (decision.risk_category or "general").strip() or "general"
-    rat = (
-        f" Rationale: {decision.rationale.strip()}"
-        if decision.rationale and decision.rationale.strip()
-        else ""
-    )
-    return (
-        f"- [{decision.decision_id}] ({cat}, {decision.origin}){scope} "
-        f"{decision.title}: {choice}{rat}"
-    )
-
-
-def _matches_scope(
-    d: ProjectModelingDecision, t_set: set[str], e_set: set[str], c_set: set[str]
-) -> bool:
-    if not (d.scope_entities or d.scope_tables or d.scope_concepts):
-        return True
-    return bool(
-        ({x.strip().casefold() for x in d.scope_tables if x.strip()} & t_set)
-        or ({x.strip().casefold() for x in d.scope_entities if x.strip()} & (e_set | c_set))
-        or ({x.strip().casefold() for x in d.scope_concepts if x.strip()} & c_set)
-    )
-
-
-def select_decisions_for_prompt(
-    decisions: Sequence[ProjectModelingDecision],
-    *,
-    token_cap: int = MAX_PROJECT_DECISIONS_TOKENS,
-    tables: Sequence[str] = (),
-    entities: Sequence[str] = (),
-    concepts: Sequence[str] = (),
-) -> tuple[list[ProjectModelingDecision], int, int]:
-    """Filter ACTIVE decisions by scope, sort newest-first, and enforce token ceiling."""
-    active = [d for d in decisions if d.status == "ACTIVE"]
-    if tables or entities or concepts:
-        t_set = {x.strip().casefold() for x in tables if x.strip()}
-        e_set = {x.strip().casefold() for x in entities if x.strip()}
-        c_set = {x.strip().casefold() for x in concepts if x.strip()}
-        matching = [d for d in active if _matches_scope(d, t_set, e_set, c_set)]
-    else:
-        matching = active
-
-    ordered = sorted(
-        matching, key=lambda d: (d.updated_at, d.created_at, d.decision_id), reverse=True
-    )
-    selected: list[ProjectModelingDecision] = []
-    lines: list[str] = []
-    used = 0
-    for idx, dec in enumerate(ordered):
-        cand = count_tokens("\n".join([*lines, line := format_decision_for_prompt(dec)]))
-        if cand <= token_cap:
-            selected.append(dec)
-            lines.append(line)
-            used = cand
-        else:
-            return selected, used, len(ordered) - idx
-    return selected, used, 0
-
-
-def select_decisions_for_shard(
-    decisions: Sequence[ProjectModelingDecision],
-    *,
-    profiles: Sequence[SourceProfile],
-    ontology: GraphAOntology | None,
-    preallocated_hubs: Sequence[str] = (),
-    cluster_tables: Sequence[Any] = (),
-    prior_draft_ir: DraftVaultIR | None = None,
-) -> tuple[list[ProjectModelingDecision], int, int]:
-    """Select scoped ACTIVE decisions for a synthesis shard or whole catalog."""
-    if not decisions:
-        return [], 0, 0
-    act_tbls = list(cluster_tables) if cluster_tables else [t for p in profiles for t in p.tables]
-    t_ids = [t.table_id for t in act_tbls]
-    t_set = set(t_ids)
-    sharded = bool(cluster_tables)
-    concepts = [
-        c.concept_name
-        for c in (ontology.concepts if ontology is not None else ())
-        if not sharded or any(tb.table_id in t_set for tb in c.table_bindings)
-    ]
-    c_hubs = {f"hub_{_SLUG_RE.sub('_', cn.strip().lower()).strip('_')}" for cn in concepts}
-    entities = [h for h in preallocated_hubs if not sharded or h in c_hubs]
-    if prior_draft_ir is not None:
-        for hub in prior_draft_ir.hubs:
-            if not sharded or any(sb.table_id in t_set for sb in hub.source_bindings):
-                entities.append(hub.hub_name)
-        for lnk in prior_draft_ir.links:
-            if not sharded or any(sb.table_id in t_set for sb in lnk.source_bindings):
-                entities.append(lnk.link_name)
-        for sat in prior_draft_ir.satellites:
-            if not sharded or any(sb.table_id in t_set for sb in sat.source_bindings):
-                entities.append(sat.sat_name)
-    return select_decisions_for_prompt(
-        decisions, tables=t_ids, entities=entities, concepts=concepts
-    )
-
-
-def select_decisions_for_ir(
-    decisions: Sequence[ProjectModelingDecision],
-    ir: CertifiedVaultIR,
-    ontology: GraphAOntology | None,
-    profiles: Sequence[SourceProfile] = (),
-) -> tuple[list[ProjectModelingDecision], int, int]:
-    """Select scoped ACTIVE decisions for Gate V7 over a CertifiedVaultIR."""
-    if not decisions:
-        return [], 0, 0
-    tables = [
-        *(t.table_id for p in profiles for t in p.tables),
-        *(sb.table_id for h in ir.hubs for sb in h.source_bindings),
-        *(sb.table_id for k in ir.links for sb in k.source_bindings),
-        *(sb.table_id for s in ir.satellites for sb in s.source_bindings),
-        *(sv.source_table_id for sv in ir.staging_views if sv.source_table_id),
-        *(bt.source_table_id for bt in ir.bronze_tables if bt.source_table_id),
-    ]
-    entities = [
-        *(h.hub_name for h in ir.hubs),
-        *(k.link_name for k in ir.links),
-        *(s.sat_name for s in ir.satellites),
-        *(pb.object_name for pb in ir.pit_bridges),
-        *(mv.view_name for mv in ir.information_marts),
-        *(rt.ref_name for rt in ir.reference_tables),
-    ]
-    concepts = [c.concept_name for c in ontology.concepts] if ontology is not None else []
-    return select_decisions_for_prompt(
-        decisions, tables=tables, entities=entities, concepts=concepts
-    )
 
 
 def is_blocking_interrupts_enabled(
@@ -332,13 +200,36 @@ def _build_ir_scope_maps(
                 if info:
                     _add(ent_tables, rt.ref_name, info[0])
                     _add(ent_concepts, rt.ref_name, (info[1],))
+        for mc in ir.mounted_contracts:
+            if mc.hub_contract is not None and mc.hub_contract.concept_uri in uri_to_name:
+                _add(ent_concepts, mc.entity_name, (uri_to_name[mc.hub_contract.concept_uri],))
+            for lp in mc.logical_ports:
+                _inherit(lp.port_view_name, (lp.entity_name, mc.entity_name))
+            if mc.hub_contract is not None:
+                for lp in mc.hub_contract.exported_ports:
+                    _inherit(lp.port_view_name, (lp.entity_name, mc.entity_name))
+        if isinstance(ir, CertifiedVaultIR):
+            for lp in ir.logical_ports:
+                _inherit(lp.port_view_name, (lp.entity_name,))
             for pb in ir.pit_bridges:
                 _inherit(pb.object_name, (pb.root_hub, *pb.target_satellites_or_links))
+            for _ in range(2):
+                for cbv in ir.business_rule_sats:
+                    _inherit(
+                        cbv.sat_name,
+                        (cbv.parent_name, *(inp.entity_name for inp in cbv.inputs)),
+                    )
             for mv in ir.information_marts:
                 _inherit(mv.view_name, (mv.root_entity, *mv.joined_entities))
         else:
             for brg in ir.bridges:
                 _inherit(brg.bridge_name, (brg.root_hub, *(h.link_name for h in brg.hops)))
+            for _ in range(2):
+                for dbv in ir.business_rule_sats:
+                    _inherit(
+                        dbv.sat_name,
+                        (dbv.parent_name, *(inp.entity_name for inp in dbv.inputs)),
+                    )
         for ent_cf, tids_set in ent_tables.items():
             for tid in tids_set:
                 if tbl_cns := tbl_to_concepts.get(tid):
@@ -403,6 +294,7 @@ def evaluate_steered_report(
     *,
     prover: IRRuntimeProver | None,
     active_decisions: Sequence[ProjectModelingDecision] = (),
+    proving_row_store: ProvingRowStorePort | None = None,
 ) -> tuple[DraftVaultIR, CertifiedVaultIR, VerifierReport]:
     """Preserve V7 waivers, run V1-V6b gates, and tag decision conflicts on steered IR."""
     cert = preserve_v7_waivers(steered_cert, best_cert, v7_verdict)
@@ -418,7 +310,10 @@ def evaluate_steered_report(
                 ]
             }
         )
-    rep = run_v1_to_v6_gates(cert, verifier_ctx, prover=prover, include_v6b=True)
+    rep = run_v1_to_v6_gates(
+        cert, verifier_ctx, prover=prover, include_v6b=True,
+        proving_row_store=proving_row_store,
+    )
     attach_conflicting_decision_ids(
         rep, cert, ontology=verifier_ctx.ontology, active_decisions=active_decisions
     )
@@ -435,6 +330,11 @@ __all__ = [
     "is_blocking_interrupts_enabled",
     "question_dedup_key",
     "select_decisions_for_ir",
+    "select_decisions_for_ir_with_dropped",
     "select_decisions_for_prompt",
+    "select_decisions_for_prompt_with_dropped",
     "select_decisions_for_shard",
+    "select_decisions_for_shard_with_dropped",
+    "select_decisions_for_synthesis",
+    "select_decisions_for_synthesis_with_dropped",
 ]

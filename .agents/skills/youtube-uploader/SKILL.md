@@ -89,7 +89,7 @@ uv run --with google-auth-oauthlib --with google-api-python-client --with keyrin
   python .agents/skills/youtube-uploader/scripts/yt_upload.py upload \
   --channel-id "<CHANNEL_ID>" \
   --file "../.dev/youtube-upload-pack/opendv-intro-1080p30.mp4" \
-  --title "Open-DV v2.3.0 — Agentic Data Vault 2.0 Compiler" \
+  --title "Open-DV v2.4.0 — Agentic Data Vault 2.0 Compiler" \
   --description "Overview & chapters..." \
   --tags "DataVault,DuckDB,AI,OpenSource" \
   --category-id 28 \

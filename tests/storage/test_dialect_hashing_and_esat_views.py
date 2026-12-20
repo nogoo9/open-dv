@@ -1157,3 +1157,20 @@ def test_two_pass_prover_pii_projection_partial_sample_and_remediation() -> None
     assert "9876543210" not in scrubbed
     assert "'<REDACTED>'" in scrubbed
     assert '"<REDACTED>"' in scrubbed
+
+
+def test_micro_batch_skips_invalid_esat_dml_without_duckdb_binder_crash(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Batch C: invalid ESAT driving_keys (incl. == parent_fks) skip DML & log warning."""
+    ir = _build_esat_ir()
+    prover = DuckDbProverAdapter()
+    for bad_keys in (["hk_nonexistent"], ["hk_acct", "hk_mgr"]):
+        bad_esat = ir.satellites[0].model_copy(update={"driving_keys": bad_keys})
+        bad_ir = ir.model_copy(update={"satellites": [bad_esat]})
+        caplog.clear()
+        with caplog.at_level("WARNING", logger="opendv.storage.prover._micro_batch"):
+            rep = prover.prove(bad_ir, [], real_row_proving=False, run_metamorphic=True)
+        assert rep.dyn_results.get("DV-DYN-004") is True
+        assert not any(ce.get("rule_id") == "DV-DYN-004" for ce in rep.counterexamples)
+        assert "Skipping metamorphic suite for batch due to invalid ESATs" in caplog.text

@@ -6,8 +6,9 @@ Zero duckdb, sqlglot, or opendv.sources imports.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
+from opendv.models.conformance import MountedEntityContractSpec
 from opendv.models.diagnostics import KeyTierEnum
 from opendv.models.evolution_lock import (
     EvolutionLockSpec,
@@ -443,11 +444,28 @@ def collect_hwm_violations(
     return out
 
 
+def extract_contract_epochs(
+    ir: CertifiedVaultIR,
+    *,
+    mounted_contracts: Sequence[MountedEntityContractSpec] = (),
+) -> dict[str, int]:
+    """Return canonical {contract_id: contract_epoch} across mounted contracts."""
+    epochs: dict[str, int] = {}
+    for mc in (*ir.mounted_contracts, *mounted_contracts):
+        key = f"{mc.upstream_project_id}:{mc.entity_name}"
+        epochs[key] = max(epochs.get(key, -1), mc.contract_epoch)
+        if mc.hub_contract is not None:
+            hkey = f"hub:{mc.hub_contract.hub_name}"
+            epochs[hkey] = max(epochs.get(hkey, -1), mc.hub_contract.contract_epoch)
+    return epochs
+
+
 __all__ = [
     "collect_hub_grain_violations",
     "collect_hwm_violations",
     "collect_link_grain_violations",
     "collect_staging_bk_soft_null_msgs",
+    "extract_contract_epochs",
     "extract_locked_hub_grain",
     "extract_locked_link_grain",
     "extract_locked_sat_spec",

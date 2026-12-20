@@ -10,8 +10,13 @@ Zero duckdb, sqlglot, or opendv.sources imports.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
+from opendv.models.conformance import (
+    EnterpriseConformancePack,
+    LogicalPortContractSpec,
+    MountedEntityContractSpec,
+)
 from opendv.models.diagnostics import VerifierDiagnostic
 from opendv.models.evolution_lock import (
     EvolutionLockSpec,
@@ -37,6 +42,7 @@ from opendv.verifier._v5_lock_specs import (
     extract_locked_link_grain,
     extract_locked_sat_spec,
 )
+from opendv.verifier._v25_conf_rules import verify_v5_conformance
 
 _FORBIDDEN_Z1_EXPR_RE = re.compile(
     r"(?i)(?:\bJOIN\b|\bGROUP\s+BY\b|\bHAVING\b|\bWHERE\b|\bCASE\b[\s\S]*?\bWHEN\b|\bUNION\b)"
@@ -319,6 +325,9 @@ def verify_v5_evolution(
     cold_start_requested: bool = False,
     policy: CegarPolicy = "balanced",
     blocking_v6b_rules: frozenset[str] | None = None,
+    conformance_pack: EnterpriseConformancePack | None = None,
+    mounted_contracts: Sequence[MountedEntityContractSpec] = (),
+    logical_ports: Sequence[LogicalPortContractSpec] = (),
 ) -> list[VerifierDiagnostic]:
     """Run Gate V5 evolution lock checks (DV-EVO-001..004, 006..008) and IR-only DV-AP-010."""
     diags: list[VerifierDiagnostic] = []
@@ -376,6 +385,17 @@ def verify_v5_evolution(
                         f"Z1 {stg.view_name}.{target_col} leaks soft SQL ({expr!r}).",
                     )
                 )
+
+    diags.extend(
+        verify_v5_conformance(
+            ir,
+            conformance_pack=conformance_pack,
+            mounted_contracts=mounted_contracts,
+            logical_ports=logical_ports,
+            locks=locks,
+            prior_ir=prior_ir,
+        )
+    )
 
     if locks is None:
         return diags

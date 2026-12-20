@@ -5,21 +5,14 @@ from __future__ import annotations
 from typing import Any, Literal
 
 import opendv.modeling._engine_helpers as eh
-from opendv.modeling._modeling_progress import (
-    attempt_snapshot_payload,
-    emit_gates_progress_and_preview,
-    emit_l1_progress,
-    emit_survey_progress,
-    gate_stream_payload,
-    phase_for_stage,
-    stage_payload,
-    sync_ctx_live_state,
-)
+import opendv.modeling._horizon_helpers as hh
+import opendv.modeling._progress_preview as pp
+from opendv.modeling._engine_stage3 import maybe_run_stage3b, run_l1_and_overlay
+from opendv.modeling._modeling_progress import phase_for_stage, stage_payload
 from opendv.modeling._s605_hold import init_interrupt_session, run_gates_and_tag
 from opendv.modeling._sharding import run_ship_vault_synthesis
 from opendv.modeling.critics import score_v7_step
 from opendv.modeling.horizon import (
-    make_post_steer_exhausted_question,
     record_horizon_assumptions_from_answers,
     resolve_s606_resume_action,
     run_v8_step,
@@ -43,9 +36,12 @@ from opendv.models.json_hasher import sha256_jcs
 from opendv.models.policy import CEGAR_POLICY_SPECS
 from opendv.models.vault_ir import DraftVaultIR
 from opendv.models.vault_ir_certified import CertifiedVaultIR
-from opendv.models.wire_dtos_vault import AttemptSnapshotSpec, SemanticCriticVerdict
+from opendv.models.wire_dtos_vault import (
+    AttemptSnapshotSpec,
+    SemanticCriticVerdict,
+    draft_ir_snapshot_meta,
+)
 from opendv.verifier.hint_survey import survey_modeling_hints
-from opendv.verifier.l1_codemods import run_l1_codemods
 from opendv.verifier.ports import IRRuntimeProver, VerifierReport
 
 
@@ -56,41 +52,43 @@ def _stage_ev(
         ctx.sink, ctx.seq_ref, run_id=ctx.req.run_id, event_type="STAGE_UPDATE",
         payload=stage_payload(stage_id, attempt, energy_e=energy, status=status),
     )
-    sync_ctx_live_state(ctx, phase_for_stage(stage_id), attempt)
+    pp.sync_ctx_live_state(ctx, phase_for_stage(stage_id), attempt)
 
 
-def _run_l1(ctx: eh.RunCtx, draft: DraftVaultIR) -> tuple[DraftVaultIR, CertifiedVaultIR]:
-    dl1, cir, _ = run_l1_codemods(
-        draft, profiles=ctx.req.profiles, ontology=ctx.req.ontology,
-        locks=ctx.req.wave.evolution_locks, prior_ir=ctx.req.wave.prior_certified_ir,
-        cdc_volatility_by_table=ctx.base_ctx.cdc_volatility_by_table,
-        fk_turnover_by_table=ctx.base_ctx.fk_turnover_by_table,
-        entity_count_overrides=ctx.base_ctx.entity_count_overrides,
-        modeling_preferences=ctx.req.modeling_preferences,
-    )
-    return dl1, cir
+def _with_waivers(ctx: eh.RunCtx, cert: CertifiedVaultIR) -> CertifiedVaultIR:
+    if not ctx.base_ctx.persisted_waivers:
+        return cert
+    return cert.model_copy(update={"justifications": _merge_persisted_waivers(
+        cert.justifications, ctx.base_ctx.persisted_waivers
+    )})
 
 
 def _execute_revert(ctx: eh.RunCtx) -> DVModelingResult:
     cert = ctx.fb_cert or ctx.req.resume.resumed_certified_ir
     draft = ctx.fb_draft or ctx.req.resume.resumed_draft_ir
     if cert is None and draft is not None:
-        draft, cert = _run_l1(ctx, draft)
+        draft, cert = run_l1_and_overlay(ctx, draft)
     if cert is None or draft is None:
         raise OpenDVError(
             "Revert requested without pre-steer fallback IR.",
             error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT, run_id=ctx.req.run_id,
         )
+    cert = _with_waivers(ctx, cert)
     rep = run_gates_and_tag(ctx, cert)
+    cert_sha = sha256_jcs(cert.model_dump(mode="json"))
     cand = CandidateState(
         draft_ir=draft, certified_ir=cert, report=rep, v7_verdict=None,
-        energy_e=rep.energy_e, ir_sha256=sha256_jcs(cert.model_dump(mode="json")),
+        energy_e=rep.energy_e, ir_sha256=cert_sha,
     )
     ctx.telemetry["reverted"] = True
+    if rep.v1_v6_fail_count > 0 or rep.deterministic_energy > 0:
+        return eh.checkpoint_result(ctx, status="UNCERTIFIED_DRAFT", phase="S6-06", best=cand)
     st: Literal["CERTIFIED", "CERTIFIED_FAST"] = (
         "CERTIFIED_FAST" if ctx.req.policy == "fast" else "CERTIFIED"
     )
-    return eh.seal_result(ctx, cand, status=st)
+    return eh.seal_result(
+        ctx, cand, status=st, v8_verdict=hh.matching_v8_verdict(ctx.prior_v8_verdict, cert_sha),
+    )
 
 
 def _seed_resumed(ctx: eh.RunCtx, cp_p: dict[str, Any]) -> tuple[CandidateState | None, bool]:
@@ -137,10 +135,12 @@ async def _finalize(ctx: eh.RunCtx, best: CandidateState | None) -> DVModelingRe
         if ctx.post_steer and (ctx.fb_cert is not None or ctx.fb_ref is not None):
             if ctx.fb_ref:
                 ctx.telemetry["pre_steer_fallback_ref"] = ctx.fb_ref
+            qs, ex = hh.post_steer_exhausted_hold_spec(
+                len(ctx.attempts), ctx.tokens_used, ctx.budget.max_tokens,
+                ctx.turns_used, ctx.budget.max_turns,
+            )
             return eh.checkpoint_result(
-                ctx, status="HOLD_CHECKPOINTED", phase="S6-06",
-                questions=[make_post_steer_exhausted_question()],
-                extra={"v8_post_steer_exhausted": True}, best=best,
+                ctx, status="HOLD_CHECKPOINTED", phase="S6-06", questions=qs, extra=ex, best=best,
             )
         return eh.checkpoint_result(ctx, status="UNCERTIFIED_DRAFT", phase="S6-04", best=best)
 
@@ -149,7 +149,10 @@ async def _finalize(ctx: eh.RunCtx, best: CandidateState | None) -> DVModelingRe
         st: Literal["CERTIFIED", "CERTIFIED_FAST"] = (
             "CERTIFIED_FAST" if req.policy == "fast" else "CERTIFIED"
         )
-        return eh.seal_result(ctx, best, status=st)
+        return eh.seal_result(
+            ctx, best, status=st,
+            v8_verdict=hh.matching_v8_verdict(ctx.prior_v8_verdict, best.ir_sha256),
+        )
     strict_fail = req.policy == "strict" and (
         best.report.v6b_fail_count > 0 or best.v7_verdict is None
         or best.v7_verdict.score < (pspec.v7_floor or 95)
@@ -234,7 +237,7 @@ async def model_vault(
         max_questions=request.modeling_preferences.max_survey_questions or 5,
     )
     ctx.telemetry["survey_counts"] = survey_counts
-    emit_survey_progress(ctx, survey_qs, max_attempts)
+    pp.emit_survey_progress(ctx, survey_qs, max_attempts)
     already_paused = (
         bool(cp_p.get("discovery_hold_completed", False))
         or (cp is not None and cp.phase in ("S6-02", "S6-05", "S6-06"))
@@ -304,7 +307,9 @@ async def model_vault(
             attempt=attempt_idx, ontology=request.ontology, profiles=request.profiles,
             clusters=request.clusters, locks=request.wave.evolution_locks,
             prior_report=prior_report, hints=ctx.hints, hold_answers=holds.merged_ha,
-            policy=request.policy, budget=ctx.budget, harness=ctx.harness,
+            policy=request.policy,
+            budget=ctx.budget,
+            harness=ctx.harness,
             pack_loader=request.pack_loader, model_overrides=request.model_overrides,
             event_sink=ctx.sink, prior_v7_verdict=prior_v7,
             prior_v8_verdict=ctx.prior_v8_verdict, prior_draft_ir=prior_draft,
@@ -316,6 +321,10 @@ async def model_vault(
             seq_ref=ctx.seq_ref, turns_offset=ctx.turns_used, tokens_offset=ctx.tokens_used,
             active_modeling_decisions=request.active_modeling_decisions,
             answered_dedup_keys=sorted(holds.answered_dedup_keys), telemetry=ctx.telemetry,
+            shard_cache=request.shard_cache, full_rebuild=request.full_rebuild,
+            anchor_hub_clusters=request.anchor_hub_clusters,
+            mounted_contracts=request.mounted_contracts,
+            has_zone3_consumer=request.has_zone3_consumer,
         )
         ctx.turns_used += t_used
         ctx.tokens_used += tok_used
@@ -334,45 +343,44 @@ async def model_vault(
             return s_hold
 
         _stage_ev(ctx, "S6-03", attempt_idx)
-        draft_l1, cert_ir = _run_l1(ctx, draft)
-        if ctx.base_ctx.persisted_waivers:
-            merged_w = _merge_persisted_waivers(
-                cert_ir.justifications, ctx.base_ctx.persisted_waivers
-            )
-            cert_ir = cert_ir.model_copy(update={"justifications": merged_w})
+        draft_l1, cert_ir = run_l1_and_overlay(ctx, draft)
+        draft_l1, cert_ir = await maybe_run_stage3b(ctx, draft_l1, cert_ir, attempt=attempt_idx)
+        cert_ir = _with_waivers(ctx, cert_ir)
         for hub in draft_l1.hubs:
             if len({sb.source_id for sb in hub.source_bindings}) >= 2 and hub.business_keys:
                 frozen_hubs[hub.hub_name] = [b.col_name for b in hub.business_keys]
-        emit_l1_progress(ctx, cert_ir, attempt_idx, max_attempts)
+        pp.emit_l1_progress(ctx, cert_ir, attempt_idx, max_attempts)
 
         _stage_ev(ctx, "S6-04", attempt_idx)
         report = run_gates_and_tag(ctx, cert_ir)
         eh.emit_run_event(
             ctx.sink, ctx.seq_ref, run_id=request.run_id,
-            event_type="GATE_CHECK_STREAM", payload=gate_stream_payload(report),
+            event_type="GATE_CHECK_STREAM", payload=pp.gate_stream_payload(report),
         )
-        emit_gates_progress_and_preview(ctx, cert_ir, report, attempt_idx, max_attempts)
+        pp.emit_gates_progress_and_preview(ctx, cert_ir, report, attempt_idx, max_attempts)
 
         draft_l1, cert_ir, report, v7_v, energy_e = await score_v7_step(
             ctx, draft_l1, cert_ir, report, attempt=attempt_idx, max_attempts=max_attempts,
             answered_dedup_keys=sorted(holds.answered_dedup_keys),
         )
         if v7_v is not None:
-            sync_ctx_live_state(ctx, "v7_critic", attempt_idx)
+            pp.sync_ctx_live_state(ctx, "v7_critic", attempt_idx)
         ir_sha = sha256_jcs(cert_ir.model_dump(mode="json"))
+        e_counts, s_json = draft_ir_snapshot_meta(draft_l1)
         snap = AttemptSnapshotSpec(
             attempt=attempt_idx, ir_sha256=ir_sha, energy_e=energy_e,
             v7_score=v7_v.score if v7_v else None,
             diagnostics=report.all_diagnostics, draft_ir=draft_l1,
+            entity_counts=e_counts, summary_json=s_json,
         )
         ctx.attempts.append(snap)
         if ctx.cp_store is not None:
             ctx.cp_store.save_attempt_snapshot(request.run_id, snap)
         eh.emit_run_event(
             ctx.sink, ctx.seq_ref, run_id=request.run_id, event_type="ATTEMPT_SNAPSHOT",
-            payload=attempt_snapshot_payload(attempt_idx, energy_e, ir_sha, report),
+            payload=pp.attempt_snapshot_payload(attempt_idx, energy_e, ir_sha, report),
         )
-        sync_ctx_live_state(ctx, "v7_critic" if v7_v is not None else "gates", attempt_idx)
+        pp.sync_ctx_live_state(ctx, "v7_critic" if v7_v is not None else "gates", attempt_idx)
 
         cand = CandidateState(
             draft_ir=draft_l1,

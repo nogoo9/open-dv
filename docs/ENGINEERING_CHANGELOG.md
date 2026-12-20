@@ -2,6 +2,22 @@
 
 Non-product engineering milestones for `open-dv` (`apps/opendv-website/`, `tests/`, `docs/`, `.agents/`, and CI/CD workflows). Product and runtime code changes live in [`CHANGELOG.md`](../CHANGELOG.md).
 
+## [v2.4.0] - 2026-12-20
+
+### Release Parity Synchronization (`3f9b04eb..25e9a8f8`)
+- Bumped synchronized platform version to `2.4.0` across `pyproject.toml`, `src/opendv/__init__.py`, `web/package.json`, `uv.lock`, `schemas/v2/`, [`docs/16-cli-reference.md`](16-cli-reference.md), [`docs/ARCHITECTURE.md`](ARCHITECTURE.md), [`README.md`](../README.md), [`AGENTS.md`](../AGENTS.md), [`CLAUDE.md`](../CLAUDE.md), `web/e2e/uat_89.pw.ts`, and [`CHANGELOG.md`](../CHANGELOG.md).
+
+### Verification, Benchmarks & Conformance Documentation (`docs/`, `tests/`)
+- Delivered Phase `1A`/`1B`/`1C` exam suites and `5,000`-table `@pytest.mark.benchmark` checks (`M1A`, `M1B`, `M1C`) plus full offline pytest (`1,893+` passing), `ruff`, `mypy`, `semgrep` (`0` findings), Web `typecheck`/`test` (`118 pass`), and budget-capped live E2E smoke tests.
+- Added the 4-doc `REQ-DOC-01` conformance suite ([`docs/components/conformance/`](components/conformance/README.md) + [`docs/designs/enterprise-100k-table-scaling.md`](designs/enterprise-100k-table-scaling.md)) and completed the 46-doc `/egm-drift-report` remediation pass across all 7 component suites (`25e9a8f8`).
+
+### Website & Engineering Blogs (`apps/opendv-website/`)
+- Published `/blog/enterprise-100k-table-scaling-and-federation/` with three custom accessible SVG diagrams comparing Then (`v2.3.0`) vs. Now (`v2.4.0`), tracing single-project 5,000-table scaling & Wave-2 delta overlays, walking through Git Enterprise Conformance Federation & `vw_port_*` views, and explaining key architectural tradeoffs.
+- Published `/blog/v2-4-0-release/` release notes and updated HomePage `#whats-new` highlights and blog E2E/unit suites (`23` total posts).
+- Overhauled public agent skills (`.agents/skills/opendv-copilot/` ask-first workflows, `references/result-presentation-templates.md`, synced CLI command parity across all `8` wheel-bundled skills) and added starter-prompt copy buttons in `apps/opendv-website` `QuickStartSection`.
+- Re-recorded `tut-09-copilot-real-screen` live using Antigravity CLI (`agy v1.6.1`, Gemini Helium High) on the public CC0 Olist dataset (`10:21`, 26 beats, 113 captions, YouTube `XxZgInVZDkQ`), updated `youtube-ids.json` / `TutorialsPage.tsx` / `tutorials-data.json`, and updated `scripts/video/` recording and post-processing tools (clean under `ruff`).
+- Added trace-audit regression suites (`tests/agents/test_billing_errors.py`, `tests/modeling/test_batch_b_regressions.py`, mock-free `tests/service/test_trace_audit_regressions.py`), fixed `mypy` narrowing in `src/opendv/verifier/_l1_alg_a2.py`, and synced `119`-command parity across `README.md`, `AGENTS.md`, `CLAUDE.md`, `SECURITY.md`, `ROADMAP.md`, `docs/ARCHITECTURE.md`, and `docs/guide/`.
+
 ## [v2.3.0] - 2026-12-16
 
 ### Release Parity Synchronization (`#283`, `#284`)

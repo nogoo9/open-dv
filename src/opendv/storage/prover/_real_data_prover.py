@@ -18,7 +18,7 @@ from opendv.models.vault_ir_certified import (
     CertifiedLinkSpec,
     CertifiedVaultIR,
 )
-from opendv.storage.prover._batch_probes import exec_statements
+from opendv.storage.prover._batch_probes import exec_bundle_ddl, exec_statements, q_fed, resolve_fed
 from opendv.storage.prover._digest_ri_prover import (
     DigestEdgeResult,
     evaluate_digest_link_to_hub_edge,
@@ -197,8 +197,10 @@ def _eval_ri_gates(
     counts: dict[str, int],
     *,
     digest_kw: _DigestKw | None = None,
+    truncated_parents: frozenset[str] = frozenset(),
 ) -> tuple[RealDataRuleResult, RealDataRuleResult, list[dict[str, str | int | float | None]]]:
     _, _, excluded_sats = planned_exclusion_sets(ir)
+    fed = resolve_fed(ir)
     ce: list[dict[str, str | int | float | None]] = []
 
     d7 = _RiAcc()
@@ -209,9 +211,11 @@ def _eval_ri_gates(
             if (hub := hubs.get(p.hub_name)) is None:
                 continue
             edge = f"{lk.link_name}->{p.hub_name}"
-            h_ok = _all_complete([sb.table_id for sb in hub.source_bindings], flags)
+            h_trunc = hub.hub_name in truncated_parents
+            h_tids = [sb.table_id for sb in hub.source_bindings]
+            h_ok = (not h_trunc) and _all_complete(h_tids, flags)
             if not h_ok:
-                if digest_kw is not None:
+                if not h_trunc and digest_kw is not None:
                     d7.apply_digest(
                         evaluate_digest_link_to_hub_edge(ir, lk, hub, p.fk_col_name, **digest_kw),
                         edge, ce,
@@ -222,7 +226,7 @@ def _eval_ri_gates(
                 continue
             d7.ex += 1
             d7.ok = d7.ok and c_ok
-            hf, h_hk = qualify_name(hub.zone_id, hub.hub_name, aliases), hub.columns[0].name
+            hf, h_hk = q_fed(hub.zone_id, hub.hub_name, aliases, ir, fed), hub.columns[0].name
             q_hk, q_fk, q_hhk = _qi(hk), _qi(p.fk_col_name), _qi(h_hk)
             orphans = query_counterexamples(
                 conn,
@@ -275,9 +279,11 @@ def _eval_ri_gates(
             continue
         edge = f"{sat.sat_name}->{sat.parent_name}"
         sat_ok = flags.get(sat.source_table_id, False) is True
-        is_same, p_ok = sat.source_table_id in set(p_tids), _all_complete(p_tids, flags)
+        p_trunc = sat.parent_name in truncated_parents
+        is_same = sat.source_table_id in set(p_tids)
+        p_ok = (not p_trunc) and _all_complete(p_tids, flags)
         if not is_same and not p_ok:
-            if p_h is not None and digest_kw is not None:
+            if p_h is not None and not p_trunc and digest_kw is not None:
                 d6.apply_digest(
                     evaluate_digest_sat_to_hub_edge(ir, sat, p_h, **digest_kw), edge, ce
                 )
@@ -285,7 +291,11 @@ def _eval_ri_gates(
                 d6.sk += 1
                 d6.skipped.append(edge)
             continue
-        pf = qualify_name(p_zone, p_name, aliases)
+        pf = (
+            q_fed(p_zone, p_name, aliases, ir, fed)
+            if p_h is not None
+            else qualify_name(p_zone, p_name, aliases)
+        )
         sf, p_hk = qualify_name(sat.zone_id, sat.sat_name, aliases), sat.columns[0].name
         q_phk, q_pkc = _qi(p_hk), _qi(pk_c)
         orphans = query_counterexamples(
@@ -342,6 +352,7 @@ def run_real_data_proof_pass(
     target_key_digests_by_table: Mapping[str, Mapping[str, Sequence[int]]] | None = None,
     capped_digest_keys_by_table: Mapping[str, Sequence[str]] | None = None,
     proving_salt: bytes | str | None = None,
+    truncated_parents: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, RealDataRuleResult], list[dict[str, str | int | float | None]]]:
     """Execute isolated Gate V6 real-data proof pass against unmodified CertifiedVaultIR."""
     pii_cols: set[str] = {c.name for b in ir.bronze_tables for c in b.columns if c.is_pii}
@@ -354,7 +365,7 @@ def run_real_data_proof_pass(
             col_profs[tbl.table_id] = {c.col_name: c for c in tbl.columns}
             pii_cols.update(cp.col_name for cp in tbl.columns if cp.pii_tags)
 
-    exec_statements(conn, bundle.ddl_statements)
+    exec_bundle_ddl(conn, bundle)
     counts: dict[str, int] = {}
     for b in ir.bronze_tables:
         raw_rows = source_rows_by_table.get(b.source_table_id, ())
@@ -389,6 +400,7 @@ def run_real_data_proof_pass(
     dyn_res, base_ce = run_all_dyn_invariants(
         conn, ir, bundle.physical_aliases, bundle.stg_hd_col_map, summary,
         skip_rules=frozenset({"DV-DYN-004", "DV-DYN-006", "DV-DYN-007"}),
+        truncated_parents=truncated_parents,
     )
 
     flags = dict(table_sample_flags or {})
@@ -431,7 +443,7 @@ def run_real_data_proof_pass(
     )
     results["DV-DYN-006"], results["DV-DYN-007"], ri_ce = _eval_ri_gates(
         conn, ir, bundle.physical_aliases, hubs, links, flags, pii_cols, pass_st, counts,
-        digest_kw=digest_kw,
+        digest_kw=digest_kw, truncated_parents=truncated_parents,
     )
     return results, [*ce004, *ri_ce, *(c for c in base_ce if c.get("rule_id") != "DV-DYN-004")][:25]
 

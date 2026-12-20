@@ -245,6 +245,7 @@ const mkModelingPayload = (
 	turns_used: 3,
 	tokens_used: 12_000,
 	decision_overflow_dropped: 0,
+	delta_synthesis_plan: null,
 	refresh_preview: true,
 	...over,
 });
@@ -267,6 +268,7 @@ const mkPreview = (
 			zone: "Z2",
 			dv_role: "hub",
 			col_count: 4,
+			deg_in: 1,
 			is_pii: false,
 			is_planned_concept: false,
 			plain_summary: "Account hub",
@@ -278,6 +280,7 @@ const mkPreview = (
 			zone: "Z2",
 			dv_role: "sat_pii",
 			col_count: 3,
+			deg_in: 1,
 			is_pii: true,
 			is_planned_concept: false,
 			plain_summary: "PII satellite",
@@ -720,6 +723,33 @@ describe("Phase 1 Stage 3 Visibility & Reconnect Controls", () => {
 			} finally {
 				m.unmount();
 			}
+		}
+	});
+
+	test("MilestoneNarratorBar hides stale HOLD_CHECKPOINTED while run is RUNNING", () => {
+		useProjectStore.setState({
+			activeProject: mkProject(),
+			milestoneEvents: [
+				mkEv({
+					run_id: "r-resume",
+					seq: 302,
+					event_type: "HOLD_CHECKPOINTED",
+					payload: { stage: "Awaiting glossary approval" },
+				}),
+			],
+		});
+		const m = mount(
+			createElement(MilestoneNarratorBar, {
+				projectId: "p-s3",
+				step: "step4",
+				run: mkRun({ run_id: "r-resume", step: "step4", status: "RUNNING" }),
+			}),
+		);
+		try {
+			expect(m.container.textContent).toContain("Resuming run...");
+			expect(m.container.textContent).not.toContain("HOLD_CHECKPOINTED");
+		} finally {
+			m.unmount();
 		}
 	});
 

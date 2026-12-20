@@ -11,6 +11,12 @@ from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import RunEventLogPage, RunStreamEvent
 from opendv.models.project_spi import LeaseKind, LeaseRecord, RunRecordKind, RunStateRecord
 from opendv.project._os.proc_fs import ProcessLiveness, probe_process_liveness
+from opendv.project.stores._runtime_queries_ext import (
+    get_shard_cache_query,
+    list_runtime_ir_roots_query,
+    max_run_event_seq_query,
+    put_shard_cache_tx,
+)
 
 RUN_EVENTS_MAX_ROWS: Final[int] = 10_000
 RUN_EVENTS_PRUNE_INTERVAL: Final[int] = 100
@@ -177,6 +183,7 @@ def append_run_event_tx(
             """
             DELETE FROM run_events
             WHERE project_id = ? AND run_id = ?
+              AND event_type NOT IN ('STAGE_UPDATE', 'RUN_COMPLETED', 'RUN_FAILED')
               AND seq <= (
                   SELECT seq FROM run_events
                   WHERE project_id = ? AND run_id = ?
@@ -233,7 +240,7 @@ def list_run_states_query(
     run_id: str | None,
 ) -> list[RunStateRecord]:
     """Query RunStateRecord rows filtered by project_id, record_kind, and optional run_id."""
-    clauses = ["project_id = ?", "record_kind = ?"]
+    clauses = ["project_id = ?", "record_kind = ?", "run_id NOT LIKE '__ir_blob__:%'"]
     params: list[Any] = [project_id, record_kind]
     if run_id is not None:
         clauses.append("run_id = ?")
@@ -525,6 +532,38 @@ def purge_project_runtime_tables_tx(conn: sqlite3.Connection, project_id: str) -
         "sample_proof_cache",
         "wave_verify_receipts",
         "pre_seal_brief_cache",
+        "shard_synthesis_cache",
     ):
         if has_table(conn, table):
             conn.execute(f"DELETE FROM {table} WHERE project_id = ?", (project_id,))
+
+
+__all__ = [
+    "DOC_SCAN_POOL_KEEP_LIMIT",
+    "RUN_EVENTS_MAX_ROWS",
+    "RUN_EVENTS_PRUNE_INTERVAL",
+    "append_run_event_tx",
+    "check_duckdb_lease_conflicts",
+    "get_draft_preview_query",
+    "get_pre_seal_brief_query",
+    "get_sample_proof_query",
+    "get_shard_cache_query",
+    "get_verify_receipt_query",
+    "has_table",
+    "is_lease_row_live",
+    "lease_conflict_error",
+    "list_run_states_query",
+    "list_runtime_ir_roots_query",
+    "max_run_event_seq_query",
+    "prune_document_scan_pools_tx",
+    "purge_project_runtime_tables_tx",
+    "put_shard_cache_tx",
+    "row_to_lease",
+    "row_to_run_state",
+    "tail_run_events_query",
+    "upsert_draft_preview_tx",
+    "upsert_pre_seal_brief_tx",
+    "upsert_run_state_tx",
+    "upsert_sample_proof_tx",
+    "upsert_verify_receipt_tx",
+]

@@ -29,6 +29,7 @@ from opendv.models.vault_ir import (
     DraftVaultIR,
 )
 from opendv.verifier.ports import VerifierReport
+from tests.helpers import extract_prompt_json
 
 
 def _minimal_modeling_inputs() -> tuple[GraphAOntology, list[SourceProfile], DraftVaultIR]:
@@ -223,7 +224,7 @@ def test_build_ship_vault_prompt_turn1_zero_bloat_vs_repair_turn_injection() -> 
         hints=(),
         hold_answers=None,
     )
-    payload_t1 = json.loads(prompt_t1)
+    payload_t1 = extract_prompt_json(prompt_t1)
     assert "repair_skill_guidance" not in payload_t1
 
     diag = VerifierDiagnostic(
@@ -252,7 +253,7 @@ def test_build_ship_vault_prompt_turn1_zero_bloat_vs_repair_turn_injection() -> 
         hints=(),
         hold_answers=None,
     )
-    payload_t2 = json.loads(prompt_t2)
+    payload_t2 = extract_prompt_json(prompt_t2)
     assert "repair_skill_guidance" in payload_t2
     guidance = payload_t2["repair_skill_guidance"]
     assert len(guidance) >= 1

@@ -65,6 +65,45 @@ export function QuickStartSection(): React.JSX.Element {
 									</div>
 								))}
 							</div>
+							{m.starterPrompts && m.starterPrompts.length > 0 && (
+								<div style={{ marginBlockStart: "1rem" }}>
+									<p
+										style={{
+											marginBlock: "0 0.5rem",
+											fontWeight: 600,
+											fontSize: "0.9rem",
+										}}
+									>
+										Try asking your agent
+									</p>
+									<div style={{ display: "grid", gap: "0.5rem" }}>
+										{m.starterPrompts.map((prompt) => (
+											<div
+												key={prompt}
+												className="cmd-box"
+												data-starter-prompt="true"
+											>
+												<span
+													style={{
+														whiteSpace: "normal",
+														overflowWrap: "anywhere",
+														fontFamily: "var(--font-sans)",
+													}}
+												>
+													{prompt}
+												</span>
+												<button
+													type="button"
+													className="copy-btn"
+													data-copy-text={prompt}
+												>
+													Copy
+												</button>
+											</div>
+										))}
+									</div>
+								</div>
+							)}
 						</div>
 					))}
 				</div>

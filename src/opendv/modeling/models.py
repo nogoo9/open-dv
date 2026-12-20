@@ -20,7 +20,10 @@ from opendv.modeling.ports import (
     ModelingEventSink,
     ModelingHarnessPort,
     ModelingPackLoader,
+    ShardSynthesisCachePort,
 )
+from opendv.models.competency import CompetencyQuestionSpec
+from opendv.models.conformance import MountedEntityContractSpec
 from opendv.models.diagnostics import (
     AntiPatternJustification,
     ClarificationQuestion,
@@ -35,7 +38,9 @@ from opendv.models.modeling_preferences import (
     ModelingPreferences,
     ModelingStatus,
     NextActionEnum,
+    ProvingRowStorePort,
     RemediationHint,
+    TableCluster,
 )
 from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import CegarPolicy, HarnessBudget, ModelTier
@@ -150,6 +155,10 @@ class VerifyDraftRequest(BaseModel):
         default=None,
         description="Explicit toggle for Pass-2 real-row proving.",
     )
+    proving_row_store: ProvingRowStorePort | None = Field(
+        default=None,
+        description="Optional lazy ProvingRowStorePort for batched Gate V6 proving.",
+    )
     cdc_volatility_by_table: dict[str, dict[str, float]] | None = Field(
         default=None,
         description="Optional column-level CDC volatility telemetry per table_id.",
@@ -233,9 +242,37 @@ class DVModelingRequest(BaseModel):
     )
     ontology: GraphAOntology = Field(description="Graph A conceptual ontology.")
     profiles: Sequence[SourceProfile] = Field(description="Graph B physical source profiles.")
-    clusters: Sequence[tuple[str, Sequence[str]]] = Field(
+    clusters: Sequence[tuple[str, Sequence[str]] | TableCluster] = Field(
         default=(),
-        description="Explicit cluster partitions as (cluster_id, table_ids).",
+        description="Explicit cluster partitions as (cluster_id, table_ids) or TableCluster.",
+    )
+    anchor_hub_clusters: frozenset[str] = Field(
+        default_factory=frozenset,
+        description="Cluster IDs classified as Enterprise/anchor hubs.",
+    )
+    full_rebuild: bool = Field(
+        default=False,
+        description="Bypass shard synthesis cache and delta overlay carry-forward.",
+    )
+    shard_cache: ShardSynthesisCachePort | None = Field(
+        default=None,
+        description="Optional content-addressed Stage-3A shard synthesis cache.",
+    )
+    competency_questions: Sequence[CompetencyQuestionSpec] = Field(
+        default=(),
+        description="Optional competency questions guiding Stage-3B Steiner subgraphs.",
+    )
+    mounted_contracts: Sequence[MountedEntityContractSpec] = Field(
+        default=(),
+        description="Optional pinned upstream mounted entity contracts.",
+    )
+    has_zone3_consumer: bool = Field(
+        default=False,
+        description="True when dedicated Zone-3 consumers require Stage-3B synthesis.",
+    )
+    dirty_table_ids: Sequence[str] = Field(
+        default=(),
+        description="Optional dirty table IDs restricting delta L1/overlay scope.",
     )
     policy: CegarPolicy = Field(default="balanced", description="CEGAR certification policy.")
     budget: HarnessBudget | None = Field(default=None, description="Budget override.")
@@ -271,6 +308,10 @@ class DVModelingRequest(BaseModel):
     )
     table_sample_flags: Mapping[str, bool] | None = Field(default=None, description="Sample flags.")
     real_row_proving: bool | None = Field(default=None, description="Pass-2 real-row proving flag.")
+    proving_row_store: ProvingRowStorePort | None = Field(
+        default=None,
+        description="Optional lazy ProvingRowStorePort for batched Gate V6 proving.",
+    )
     persisted_waivers: Sequence[AntiPatternJustification] = ()
     prior_locks: Sequence[EvolutionLockSpec] = Field(default=(), description="Prior wave locks.")
     horizon_assumptions: Sequence[HorizonAssumptionSpec] = ()

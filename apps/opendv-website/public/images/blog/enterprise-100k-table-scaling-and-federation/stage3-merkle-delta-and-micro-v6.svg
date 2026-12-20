@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="630" viewBox="0 0 1120 630" role="img" aria-labelledby="s3-title s3-desc">
+  <title id="s3-title">Single-Domain 5,000-Table Scaling: Wave-1 Pipeline and Wave-2 Merkle Delta Overlay</title>
+  <desc id="s3-desc">Two-lane execution diagram. Top lane traces a 5,000-table Wave-1 greenfield build through metadata-first profiling, super-node IDF clustering, Anchor Hub shards, paced Stage 3A and conditional Stage 3B Steiner synthesis, partitioned V7 and V8 critics, and micro-batched DuckDB V6. Bottom lane traces a 50-table Wave-2 delta overlay reusing over 90 percent of clean Wave-1 shards via Merkle EXCEPT diffs.</desc>
+  <defs>
+    <marker id="s3-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#145349" />
+    </marker>
+    <marker id="s3-terra" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8f442d" />
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="630" rx="16" fill="#faf9f5" stroke="#e6dfd8" stroke-width="1.5" />
+  <rect x="24" y="20" width="136" height="24" rx="12" fill="#145349" />
+  <text x="92" y="36" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">WALKTHROUGH A</text>
+  <text x="172" y="38" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="18" font-weight="700">Scaling One Domain Vault to 5,000 Tables &amp; O(Δ) Wave-2 Updates</text>
+  <text x="24" y="60" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="12.5">Top: Greenfield Wave 1 with bounded memory &amp; concurrency · Bottom: 50-table Wave-2 delta overlay reusing &gt; 90% of clean shards.</text>
+
+  <!-- TOP LANE: WAVE 1 GREENFIELD -->
+  <rect x="24" y="78" width="1072" height="252" rx="12" fill="#f5f0e8" stroke="#d5cdc2" stroke-width="1.2" />
+  <text x="42" y="102" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">LANE 1 · WAVE 1 GREENFIELD (5,000 TABLES / ~100k COLS — AUTOMATICALLY SKIPPED BELOW &lt;= 40 TABLES)</text>
+
+  <!-- Boxes in Lane 1 -->
+  <rect x="40" y="122" width="160" height="114" rx="8" fill="#ffffff" stroke="#145349" stroke-width="1.5" />
+  <text x="52" y="144" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">1. Stage 1 Profiler</text>
+  <text x="52" y="164" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Metadata-first bulk</text>
+  <text x="52" y="180" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">headers + globs;</text>
+  <text x="52" y="196" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">ProvingRowStorePort</text>
+  <text x="52" y="216" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">&lt; 1 GiB RSS · resume</text>
+
+  <line x1="200" y1="179" x2="216" y2="179" stroke="#145349" stroke-width="2" marker-end="url(#s3-teal)" />
+
+  <rect x="220" y="122" width="160" height="114" rx="8" fill="#ffffff" stroke="#145349" stroke-width="1.5" />
+  <text x="232" y="144" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">2. O(V+E) Cluster</text>
+  <text x="232" y="164" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Strip DV2/audit cols,</text>
+  <text x="232" y="180" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">extract super-nodes,</text>
+  <text x="232" y="196" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">IDF edge weights</text>
+  <text x="232" y="216" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">10..25 tables/cluster</text>
+
+  <line x1="380" y1="179" x2="396" y2="179" stroke="#145349" stroke-width="2" marker-end="url(#s3-teal)" />
+
+  <rect x="400" y="122" width="168" height="114" rx="8" fill="#e7f2ef" stroke="#145349" stroke-width="1.6" />
+  <text x="412" y="144" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">3. Stage 3A (Z1/Z2)</text>
+  <text x="412" y="164" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Anchor Hubs first,</text>
+  <text x="412" y="180" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">then parallel leaf</text>
+  <text x="412" y="196" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">Hubs · Links · Sats</text>
+  <text x="412" y="216" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">&lt;= 12 SDK · shard cache</text>
+
+  <line x1="568" y1="179" x2="584" y2="179" stroke="#145349" stroke-width="2" marker-end="url(#s3-teal)" />
+
+  <rect x="588" y="122" width="164" height="114" rx="8" fill="#fff8ee" stroke="#e8a55a" stroke-width="1.6" />
+  <text x="600" y="144" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">4. Stage 3B (Z3)*</text>
+  <text x="600" y="164" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Conditional Steiner</text>
+  <text x="600" y="180" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Z2 skeleton (~20x</text>
+  <text x="600" y="196" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">smaller prompt)</text>
+  <text x="600" y="216" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="9.5">&lt;= 40 Z2 entities/turn</text>
+
+  <line x1="752" y1="179" x2="768" y2="179" stroke="#145349" stroke-width="2" marker-end="url(#s3-teal)" />
+
+  <rect x="772" y="122" width="144" height="114" rx="8" fill="#ffffff" stroke="#145349" stroke-width="1.5" />
+  <text x="784" y="144" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">5. V7 &amp; V8 Critics</text>
+  <text x="784" y="164" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Sequential gates;</text>
+  <text x="784" y="180" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">parallel partitions</text>
+  <text x="784" y="196" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">within each gate</text>
+  <text x="784" y="216" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">worst-rank lattice</text>
+
+  <line x1="916" y1="179" x2="932" y2="179" stroke="#145349" stroke-width="2" marker-end="url(#s3-teal)" />
+
+  <rect x="936" y="122" width="144" height="114" rx="8" fill="#e7f2ef" stroke="#145349" stroke-width="1.6" />
+  <text x="948" y="144" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">6. Micro-Batch V6</text>
+  <text x="948" y="164" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">God-Hub split;</text>
+  <text x="948" y="180" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">cached AST verdicts</text>
+  <text x="948" y="196" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9.5">:memory: DuckDB</text>
+  <text x="948" y="216" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">&lt;= 200 tbls · 1 GiB</text>
+
+  <!-- Telemetry & Resilience Strip -->
+  <rect x="40" y="254" width="1040" height="58" rx="8" fill="#faf9f5" stroke="#d5cdc2" stroke-width="1.1" />
+  <text x="58" y="278" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">RESILIENCE &amp; TELEMETRY:</text>
+  <text x="234" y="278" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="11">HTTP 429 on shard #412 → retry ONLY shard #412 · Static Markdown prefix ahead of JSON (&gt;= 40% KV cache target) · Uncapped milestone SSE + 1s/10-shard coalescing</text>
+  <text x="58" y="298" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="9.5">*Stage 3B runs only when (sharded Stage 3A or mounted_contracts) AND (mounted_contracts, CQs, or Zone-3 rules/PITs/Bridges exist).</text>
+
+  <!-- Vertical connector -->
+  <line x1="560" y1="330" x2="560" y2="352" stroke="#8f442d" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#s3-terra)" />
+  <rect x="415" y="331" width="290" height="20" rx="10" fill="#8f442d" />
+  <text x="560" y="345" text-anchor="middle" fill="#faf9f5" font-family="'JetBrains Mono', monospace" font-size="9.5" font-weight="700">WAVE 1 SEALED → 50 NEW/CHANGED TABLES</text>
+
+  <!-- BOTTOM LANE: WAVE 2 DELTA OVERLAY -->
+  <rect x="24" y="362" width="1072" height="218" rx="12" fill="#f5f0e8" stroke="#cc785c" stroke-width="1.3" />
+  <text x="42" y="386" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">LANE 2 · WAVE 2 INCREMENTAL DELTA OVERLAY (50 DIRTY TABLES ON A 5,000-TABLE VAULT)</text>
+
+  <rect x="40" y="406" width="190" height="106" rx="8" fill="#ffffff" stroke="#cc785c" stroke-width="1.5" />
+  <text x="52" y="428" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">1. Merkle EXCEPT Diff</text>
+  <text x="52" y="448" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Compare entity_lookup</text>
+  <text x="52" y="464" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">SHA-256 leaf digests</text>
+  <text x="52" y="482" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="9.5">&lt; 10 ms diff target</text>
+  <text x="52" y="499" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9">No full IR parse needed</text>
+
+  <line x1="230" y1="459" x2="248" y2="459" stroke="#8f442d" stroke-width="2" marker-end="url(#s3-terra)" />
+
+  <rect x="252" y="406" width="196" height="106" rx="8" fill="#fff8ee" stroke="#e8a55a" stroke-width="1.5" />
+  <text x="264" y="428" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">2. --explain-scope</text>
+  <text x="264" y="448" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Dry-run DeltaSynthesisPlan:</text>
+  <text x="264" y="464" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">dirty tables, Z3 cone,</text>
+  <text x="264" y="482" fill="#8a5112" font-family="'JetBrains Mono', monospace" font-size="9.5">est. shards &amp; tokens</text>
+  <text x="264" y="499" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9">--full-rebuild override</text>
+
+  <line x1="448" y1="459" x2="466" y2="459" stroke="#8f442d" stroke-width="2" marker-end="url(#s3-terra)" />
+
+  <!-- Split clean vs dirty -->
+  <rect x="470" y="406" width="210" height="48" rx="8" fill="#e7f2ef" stroke="#145349" stroke-width="1.4" />
+  <text x="484" y="426" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Clean Wave-1 Slice (&gt; 90%)</text>
+  <text x="484" y="443" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Carried forward · field_ids intact</text>
+
+  <rect x="470" y="464" width="210" height="48" rx="8" fill="#faeae4" stroke="#cc785c" stroke-width="1.4" />
+  <text x="484" y="484" fill="#8f442d" font-family="'JetBrains Mono', monospace" font-size="10" font-weight="700">Dirty Slice (50 tbls + Z3 cone)</text>
+  <text x="484" y="501" fill="#57554f" font-family="'DM Sans', system-ui, sans-serif" font-size="10.5">Synthesize + run_l1_codemods()</text>
+
+  <line x1="680" y1="430" x2="700" y2="452" stroke="#145349" stroke-width="2" marker-end="url(#s3-teal)" />
+  <line x1="680" y1="488" x2="700" y2="466" stroke="#8f442d" stroke-width="2" marker-end="url(#s3-terra)" />
+
+  <rect x="704" y="406" width="184" height="106" rx="8" fill="#ffffff" stroke="#145349" stroke-width="1.5" />
+  <text x="716" y="428" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">3. Overlay &amp; Prove</text>
+  <text x="716" y="448" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">overlay_delta_onto_</text>
+  <text x="716" y="464" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">prior_ir() preserves locks</text>
+  <text x="716" y="482" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">DELTA_SUBGRAPH V6</text>
+  <text x="716" y="499" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9">Unchanged CQs carried</text>
+
+  <line x1="888" y1="459" x2="906" y2="459" stroke="#145349" stroke-width="2" marker-end="url(#s3-teal)" />
+
+  <rect x="910" y="406" width="170" height="106" rx="8" fill="#e7f2ef" stroke="#145349" stroke-width="1.6" />
+  <text x="922" y="428" fill="#145349" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700">4. O(Δ) Commit</text>
+  <text x="922" y="448" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">Only changed leaves</text>
+  <text x="922" y="464" fill="#141413" font-family="'DM Sans', system-ui, sans-serif" font-size="11">written to entity_blobs</text>
+  <text x="922" y="482" fill="#1b5e2d" font-family="'JetBrains Mono', monospace" font-size="9.5">Additive V002 DDL</text>
+  <text x="922" y="499" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="9">Streaming .opendv.zip</text>
+
+  <rect x="40" y="528" width="1040" height="36" rx="8" fill="#faf9f5" stroke="#d5cdc2" stroke-width="1.1" />
+  <text x="560" y="550" text-anchor="middle" fill="#141413" font-family="'JetBrains Mono', monospace" font-size="10">RESULT: 100x fewer rewritten bytes · Iceberg field_id high-water marks preserved · Zero full-vault re-validation on clean slices</text>
+
+  <text x="24" y="610" fill="#57554f" font-family="'JetBrains Mono', monospace" font-size="10">Open-DV v2.4.0 · Single-domain projects scale cleanly to ~5,000 tables; larger estates compose via Walkthrough B federation.</text>
+</svg>

@@ -8,20 +8,26 @@ The **Constraints Component** (`src/opendv/constraints/`) audits Data Vault 2.0 
 
 ## 1. Running Constraint Audits via CLI & MCP
 
-Execute stateless lock-in surface analysis on an intermediate representation JSON:
+Inspect the static rule catalog, domains, and blast-radius tiers:
 
 ```bash
-uv run opendv --json constraints analyze --ir vault_ir.json --severity HIGH
+uv run opendv --json constraints spec
 ```
 
-Or scan a managed project workspace:
+Execute stateless lock-in surface analysis on an intermediate representation JSON (optional `--profile`, `--ontology`, `--locks`):
+
+```bash
+uv run opendv --json constraints analyze --ir vault_ir.json --severity HIGH --limit 50 --offset 0
+```
+
+Or scan a managed project workspace (supports `--wave`, `--kind`, `--entity`, `--q`, `--include-commitments`/`--no-commitments`, `--limit`, `--offset`):
 
 ```bash
 uv run opendv --json constraints analyze --project am_demo --domain HUB_IDENTITY_KEYS
 ```
 
 ### Managed & Stateless MCP Modes
-- **Stateless MCP (`--profile analysis --allow-root <dir>`):** Exposes `constraints_analyze` (strictly standalone IR analysis; rejects `--project`).
+- **Stateless MCP (`--profile analysis --capability read_only --allow-root <dir>`):** Exposes 3 read-only tools (`constraints_analyze`, `score_evaluate`, `simulate_patch_plan`); forbids `--project`, `--allow-unredacted`, `--max-inline-bytes`, and `--spill-dir`.
 - **Managed MCP (`--profile project --project <id>` / `--profile all --project <id>`):** Exposes `vault_constraints` (managed project inspection).
 
 ---
@@ -40,9 +46,9 @@ The 4 Blast Radius tiers comprise `IRREVERSIBLE_REKEY`, `NEW_STRUCTURE_REQUIRED`
 | `CON-LNK-003` | `LINK_GRAIN_RELATIONSHIPS` | `OPTIONAL_LINK_ZERO_KEY_RISK` | `DOWNSTREAM_QUERY_DEBT` | `MEDIUM` | Nullable link participant risking zero-key splits. |
 | `CON-LNK-004` | `LINK_GRAIN_RELATIONSHIPS` | `SAL_TEMPORAL_GAP` | `DOWNSTREAM_QUERY_DEBT` | `MEDIUM` | Same-As Link (`sal_*`) with zero attached Satellites. |
 | `CON-SAT-001` | `SATELLITE_GRANULARITY_HISTORY` | `SINGLE_ACTIVE_SAT` | `NEW_STRUCTURE_REQUIRED` | `HIGH` | Standard Sat without child keys showing multi-active patterns. |
-| `CON-SAT-002` | `SATELLITE_GRANULARITY_HISTORY` | `FAT_OR_MIXED_VELOCITY_SAT` | `ADDITIVE_MITIGABLE` | `MEDIUM` | Multi-source, wide Sat (`>= 25` attributes across classifications), or mixed-velocity `STANDARD` Sats. |
-| `CON-SAT-003` | `SATELLITE_GRANULARITY_HISTORY` | `BITEMPORAL_GAP` | `ADDITIVE_MITIGABLE` | `MEDIUM` | Standard Sat missing validity signals or effectivity timeline. |
-| `CON-SAT-004` | `SATELLITE_GRANULARITY_HISTORY` | `QUERY_FANOUT_NO_PIT` | `DOWNSTREAM_QUERY_DEBT` | `MEDIUM` | Hub with `>= 3` Satellites and no PIT bridge. |
+| `CON-SAT-002` | `SATELLITE_GRANULARITY_HISTORY` | `FAT_OR_MIXED_VELOCITY_SAT` | `ADDITIVE_MITIGABLE` | `MEDIUM` | Multi-source, wide Sat (`>= 25` attributes on `STANDARD`/`PII`/`MAS`/`EXT`), or mixed-velocity `STANDARD` Sats. |
+| `CON-SAT-003` | `SATELLITE_GRANULARITY_HISTORY` | `BITEMPORAL_GAP` | `ADDITIVE_MITIGABLE` | `MEDIUM` | `RISK` when a `STANDARD` Sat carries validity signals without `is_bitemporal`/`applied_dts_col` (`COMMITMENT` otherwise), plus timeline `STANDARD` Links lacking `esat_*`. |
+| `CON-SAT-004` | `SATELLITE_GRANULARITY_HISTORY` | `QUERY_FANOUT_NO_PIT` | `DOWNSTREAM_QUERY_DEBT` | `MEDIUM` | Hub with `>= 3` non-`MAS` Satellites (without `child_dependent_keys`) and no `PIT`, or `information_marts` joining `>= 4` entities / `>= 2` non-`MAS` Satellites without a `PIT`. |
 | `CON-TYP-001` | `HASHING_SENTINELS_TYPES` | `NUMERIC_PRECISION` | `ADDITIVE_MITIGABLE` | `LOW` | Numeric attribute typed `INT32` or `DecimalType(precision < 18)`. |
 | `CON-TYP-002` | `HASHING_SENTINELS_TYPES` | `CLOSED_ENUM` | `ADDITIVE_MITIGABLE` | `INFO` | Reference table fixed codes inventory. |
 

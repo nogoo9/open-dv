@@ -236,16 +236,18 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 			api.getGuidedView(pid, runId).catch(() => null),
 		])
 			.then(([p, vs, gv]) =>
-				acc.set(
-					(cur) =>
-						({
-							activeProject: p,
-							vaultStatus: vs ?? cur.vaultStatus,
-							latestFreshness: vs?.freshness ?? cur.latestFreshness,
-							guidedView: gv ?? cur.guidedView,
-							visibilityRefreshTick: cur.visibilityRefreshTick + 1,
-						}) as Partial<S>,
-				),
+				acc.set((cur) => {
+					if (cur.activeProject && cur.activeProject.project_id !== pid) {
+						return {} as Partial<S>;
+					}
+					return {
+						activeProject: p,
+						vaultStatus: vs ?? cur.vaultStatus,
+						latestFreshness: vs?.freshness ?? cur.latestFreshness,
+						guidedView: gv ?? cur.guidedView,
+						visibilityRefreshTick: cur.visibilityRefreshTick + 1,
+					} as Partial<S>;
+				}),
 			)
 			.catch(() => undefined);
 	};
@@ -259,18 +261,20 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 			api.getGuidedView(pid, runId).catch(() => null),
 		])
 			.then(([p, gl, ob, vs, gv]) =>
-				acc.set(
-					(cur) =>
-						({
-							activeProject: p,
-							glossaryState: gl ?? cur.glossaryState,
-							ontologyBundle: ob ?? cur.ontologyBundle,
-							vaultStatus: vs ?? cur.vaultStatus,
-							latestFreshness: vs?.freshness ?? cur.latestFreshness,
-							guidedView: gv ?? cur.guidedView,
-							visibilityRefreshTick: cur.visibilityRefreshTick + 1,
-						}) as Partial<S>,
-				),
+				acc.set((cur) => {
+					if (cur.activeProject && cur.activeProject.project_id !== pid) {
+						return {} as Partial<S>;
+					}
+					return {
+						activeProject: p,
+						glossaryState: gl ?? cur.glossaryState,
+						ontologyBundle: ob ?? cur.ontologyBundle,
+						vaultStatus: vs ?? cur.vaultStatus,
+						latestFreshness: vs?.freshness ?? cur.latestFreshness,
+						guidedView: gv ?? cur.guidedView,
+						visibilityRefreshTick: cur.visibilityRefreshTick + 1,
+					} as Partial<S>;
+				}),
 			)
 			.catch(() => undefined);
 	};
@@ -288,12 +292,13 @@ export function createRunHelpers<S extends RunSlice>(acc: StoreAccessor<S>) {
 		sseAc = ac;
 		const seedSeq = opts.initialLastSeq ?? 0;
 		const runChanged = runId !== prevRunId;
+		const shouldResetRunBuffers = runChanged || Boolean(opts.backfillLogs);
 		acc.set({
 			sseActiveRunId: runId,
 			sseDisconnected: false,
 			sseBackfillActive: Boolean(opts.backfillLogs),
 			lastReceivedSeq: seedSeq,
-			...(runChanged
+			...(shouldResetRunBuffers
 				? {
 						sseEvents: [],
 						...(step === "step6"

@@ -394,9 +394,15 @@ async def handle_source_reattach(
 
     if media_type == "application/json":
         req_dto = SourceReattachReq.model_validate_json(await request.body())
+        updates: dict[str, object] = {}
         if req_dto.uri_or_filename is not None and existing.kind != "databricks_uc":
-            checked = enforce_api_workspace_path(request, service, req_dto.uri_or_filename)
-            req_dto = req_dto.model_copy(update={"uri_or_filename": checked})
+            updates["uri_or_filename"] = enforce_api_workspace_path(
+                request, service, req_dto.uri_or_filename
+            )
+        if req_dto.tables_manifest_path is not None:
+            enforce_api_workspace_path(request, service, req_dto.tables_manifest_path)
+        if updates:
+            req_dto = req_dto.model_copy(update=updates)
         return service.reattach_source(project_id, source_id, req_dto)
 
     if media_type != "multipart/form-data":

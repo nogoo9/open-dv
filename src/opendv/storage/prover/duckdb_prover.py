@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import threading
 from collections import Counter, deque
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any
 
@@ -20,10 +20,11 @@ from opendv.models.competency import (
     CqExecutionProofResult,
     MetamorphicSuiteReport,
 )
-from opendv.models.diagnostics import IRProverReport, RealDataRuleResult, VerifierDiagnostic
+from opendv.models.conformance import MountedEntityContractSpec
+from opendv.models.diagnostics import CqProofStatus, IRProverReport
 from opendv.models.errors import ErrorCode, OpenDVError
+from opendv.models.modeling_preferences import ProvingRowStorePort
 from opendv.models.ontology import GraphAOntology, OntologyRelationship
-from opendv.models.pii_tokenizer import RE_CC_PAN, RE_EMAIL, RE_IBAN, RE_PHONE, RE_SSN
 from opendv.models.policy import CegarPolicy
 from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir import PredicateBranch, PredicateLeaf, PredicateNode
@@ -41,37 +42,17 @@ from opendv.storage.prover._metamorphic_probes import (
     run_metamorphic_suite,
     run_vault_batch,
 )
-from opendv.storage.prover._real_data_prover import run_real_data_proof_pass
-from opendv.storage.prover.dyn_invariants import run_all_dyn_invariants
-from opendv.storage.prover.edge_batches import run_adversarial_batches
+from opendv.storage.prover._micro_batch import execute_micro_batched_proof
+from opendv.storage.prover._witness_prover import (
+    prove_mounted_witness_vectors,
+    scrub_prover_exception,
+)
 from opendv.storage.sql_ast_verifier import SqlAstVerifier
 from opendv.storage.sql_compiler._ddl_common import planned_exclusion_sets
 from opendv.storage.sql_compiler.compiler import SqlGlotVaultCompiler
 from opendv.verifier.ports import IRRuntimeProver
 
 _SENT = frozenset({"0" * 64, "f" * 64, "F" * 64, "SYSTEM_SEED", "UNKNOWN"})
-_SQ_RE = re.compile(r"'(?:[^'\\]|\\.|'')*'")
-_DQ_RE = re.compile(r'"(?:[^"\\]|\\.|"")*"')
-_NUM_RE = re.compile(r"\b\d{6,}\b")
-
-
-def scrub_prover_exception(msg: str) -> str:
-    """Redact quoted literals, PII patterns, and long digit runs before 500-char truncation."""
-    for rx, rep in (
-        (_SQ_RE, "'<REDACTED>'"), (_DQ_RE, '"<REDACTED>"'), (RE_EMAIL, "<REDACTED>"),
-        (RE_SSN, "<REDACTED>"), (RE_PHONE, "<REDACTED>"), (RE_IBAN, "<REDACTED>"),
-        (RE_CC_PAN, "<REDACTED>"), (_NUM_RE, "<REDACTED>"),
-    ):
-        msg = rx.sub(rep, msg)
-    return msg[:500]
-
-
-def _ce_edge_key(ce: Mapping[str, str | int | float | None]) -> tuple[str, str] | None:
-    r, e = ce.get("rule_id"), ce.get("entity_name")
-    t = ce.get("hub_name") if r == "DV-DYN-007" else ce.get("parent_name")
-    return (r, f"{e}->{t}") if isinstance(e, str) and isinstance(t, str) and r in (
-        "DV-DYN-006", "DV-DYN-007"
-    ) else None
 
 
 def eval_cq_sql(
@@ -242,11 +223,23 @@ def cq_resolve_graph(
     return ahub, nodes, edges, c2h, hubs, lnks, sats, own, need, chasm
 
 
+def _cq_exec(
+    conn: duckdb.DuckDBPyConnection,
+    cq: CompetencyQuestionSpec,
+    ont: GraphAOntology,
+    ir: CertifiedVaultIR,
+    aliases: Mapping[str, str],
+) -> CqExecutionProofResult:
+    from opendv.storage.prover._cq_sql_prover import execute_and_prove_cq_sql
+
+    return execute_and_prove_cq_sql(conn, cq, ont, ir, aliases=aliases)
+
+
 class DuckDbProverAdapter(IRRuntimeProver):
     """Isolated :memory: DuckDB V6 runtime prover implementing IRRuntimeProver."""
 
     def __init__(
-        self, *, memory_limit: str = "512MB", threads: int = 2, timeout_seconds: float = 30.0
+        self, *, memory_limit: str = "1GB", threads: int = 2, timeout_seconds: float = 30.0
     ) -> None:
         self.memory_limit = memory_limit
         self.threads = threads
@@ -308,6 +301,20 @@ class DuckDbProverAdapter(IRRuntimeProver):
             disjoint_append_rows_by_table=disjoint_append_rows_by_table, k_replays=k_replays,
         )
 
+    def prove_witness_vectors(
+        self,
+        certified_ir: CertifiedVaultIR,
+        *,
+        mounted_contracts: Sequence[MountedEntityContractSpec] = (),
+    ) -> tuple[dict[str, bool], list[dict[str, str | int | float | None]]]:
+        """Prove mounted_contracts WitnessVectorSpecs offline in :memory: DuckDB."""
+        return prove_mounted_witness_vectors(
+            certified_ir, mounted_contracts=mounted_contracts,
+            memory_limit=self.memory_limit, threads=self.threads,
+            timed_conn=self._timed_conn, timeout_seconds=self.timeout_seconds,
+            scrub_fn=scrub_prover_exception,
+        )
+
     def prove(
         self, certified_ir: CertifiedVaultIR, profiles: Sequence[SourceProfile], *,
         policy: CegarPolicy = "balanced",
@@ -317,96 +324,43 @@ class DuckDbProverAdapter(IRRuntimeProver):
         target_key_digests_by_table: Mapping[str, Mapping[str, Sequence[int]]] | None = None,
         capped_digest_keys_by_table: Mapping[str, Sequence[str]] | None = None,
         proving_salt: bytes | str | None = None,
+        proving_row_store: ProvingRowStorePort | None = None,
         ontology: GraphAOntology | None = None,
+        prior_ir: CertifiedVaultIR | None = None,
+        prior_ontology: GraphAOntology | None = None,
+        prior_cq_statuses: Mapping[str, CqProofStatus] | None = None,
+        carried_forward_cq_ids: Collection[str] = (),
         run_metamorphic: bool = False,
+        mounted_contracts: Sequence[MountedEntityContractSpec] = (),
     ) -> IRProverReport:
-        """Execute Alg A.6 AST checks + isolated Pass-1 schema_proof + Pass-2 real_data_proof."""
-        bdl = self._compiler.compile(certified_ir)
-        ast_v = self._ast_verifier.verify_sql(bdl.full_sql, "duckdb_local", ir=certified_ir)
-        pto, sr = max(0.05, self.timeout_seconds / 2.0), source_rows_by_table
-
-        # Pass 1 (schema_proof): 15 DV-DYN invariants on deterministic edge fixtures
-        p1: dict[str, bool]
-        ce1: list[dict[str, str | int | float | None]]
-        smells: list[VerifierDiagnostic]
-        fri: dict[str, set[str]] = {}
-        try:
-            with self._timed_conn(pto) as c1:
-                bs = run_adversarial_batches(
-                    c1, certified_ir, profiles, bdl, source_rows_by_table=None, policy=policy,
-                )
-                p1, ce1 = run_all_dyn_invariants(
-                    c1, certified_ir, bdl.physical_aliases, bdl.stg_hd_col_map,
-                    bs, failed_ri_edges_out=fri,
-                )
-                smells = bs.empirical_smells
-        except duckdb.Error as exc:
-            p1, ce1 = {"DV-DYN-004": False}, [
-                {"rule_id": "DV-DYN-004", "error": scrub_prover_exception(str(exc))}
-            ]
-            smells, fri = [], {}
-
-        # Pass 2 (real_data_proof): isolated real-row pass or explicit opt-out
-        p2: dict[str, RealDataRuleResult] = {}
-        ce2: list[dict[str, str | int | float | None]] = []
-        if not real_row_proving:
-            p2 = {
-                "DV-DYN-ALL": RealDataRuleResult(
-                    status="DISABLED_BY_USER",
-                    detail=(
-                        "Real-row proving disabled by caller; duplicate BKs, cast failures, "
-                        "unexpected NULLs, and empirical churn will only be caught in Step 7."
-                    ),
-                )
-            }
-        elif sr and any(sr.get(b.source_table_id) for b in certified_ir.bronze_tables):
-            try:
-                with self._timed_conn(pto) as c2:
-                    p2, ce2 = run_real_data_proof_pass(
-                        c2, certified_ir, profiles, bdl, source_rows_by_table=sr,
-                        table_sample_flags=table_sample_flags,
-                        target_key_digests_by_table=target_key_digests_by_table,
-                        capped_digest_keys_by_table=capped_digest_keys_by_table,
-                        proving_salt=proving_salt,
-                    )
-            except duckdb.Error as exc:
-                sc = scrub_prover_exception(str(exc))
-                p2["DV-DYN-004"] = RealDataRuleResult(status="FAIL", detail=sc)
-                ce2.append({"rule_id": "DV-DYN-004", "error": sc})
-
-        dyn, sup_r, sup_e = dict(p1), set[str](), set[tuple[str, str]]()
-        for rid, res in p2.items():
-            if res.status == "FAIL":
-                dyn[rid] = False
-            elif rid in ("DV-DYN-006", "DV-DYN-007"):
-                vs = set(res.verified_edges)
-                sup_e.update((rid, ek) for ek in vs)
-                if res.status == "PASS_FULL":
-                    # Pass 1 synthesizes per-table rows without FK joins; PASS_FULL verifies all
-                    # rows across all participating tables.
-                    dyn[rid] = True
-                    sup_r.add(rid)
-                elif fri.get(rid, set()) <= vs:
-                    dyn[rid] = True
-
-        fce = [
-            c for c in ce1 if c.get("rule_id") not in sup_r and _ce_edge_key(c) not in sup_e
-        ] if sup_r or sup_e else ce1
-        return IRProverReport(
-            dyn_results=dyn, ast_violations=ast_v, empirical_smells=smells,
-            counterexamples=[*fce, *ce2][:25], schema_proof_results=p1,
-            real_data_proof_results=p2,
-            cq_proof_results={
-                r.cq_id: r.passed for r in self.prove_competency_questions(
-                    certified_ir, ontology, profiles, source_rows_by_table=sr
-                )
-            } if ontology and ontology.competency_questions else {},
-            metamorphic_results={
-                k: v.passed for k, v in self.prove_metamorphic(
-                    certified_ir, profiles, source_rows_by_table=sr
-                ).results.items()
-            } if run_metamorphic else {},
+        """Execute micro-batched (<=200-table) AST, schema_proof, real_data_proof, & CQ checks."""
+        # Fail closed on WitnessVectorSpec PII/placeholder violations before micro-batch DuckDB.
+        w_dyn, w_ce = self.prove_witness_vectors(
+            certified_ir, mounted_contracts=mounted_contracts
         )
+        report = execute_micro_batched_proof(
+            certified_ir, profiles,
+            compiler=self._compiler, ast_verifier=self._ast_verifier,
+            timed_conn=self._timed_conn, timeout_seconds=self.timeout_seconds,
+            scrub_fn=scrub_prover_exception,
+            cq_resolver=cq_resolve_graph, cq_executor=_cq_exec,
+            policy=policy, source_rows_by_table=source_rows_by_table,
+            table_sample_flags=table_sample_flags, real_row_proving=real_row_proving,
+            target_key_digests_by_table=target_key_digests_by_table,
+            capped_digest_keys_by_table=capped_digest_keys_by_table,
+            proving_salt=proving_salt, proving_row_store=proving_row_store,
+            ontology=ontology, prior_ir=prior_ir, prior_ontology=prior_ontology,
+            prior_cq_statuses=prior_cq_statuses,
+            carried_forward_cq_ids=carried_forward_cq_ids,
+            run_metamorphic=run_metamorphic,
+        )
+        if not w_dyn and not w_ce:
+            return report
+        merged_dyn = dict(report.dyn_results)
+        for rid, ok in w_dyn.items():
+            merged_dyn[rid] = merged_dyn.get(rid, True) and ok
+        merged_ce = [*w_ce, *report.counterexamples][:25]
+        return report.model_copy(update={"dyn_results": merged_dyn, "counterexamples": merged_ce})
 
 
 __all__ = ["DuckDbProverAdapter", "scrub_prover_exception"]

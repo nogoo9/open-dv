@@ -10,7 +10,7 @@ from typing import Any
 import networkx as nx  # type: ignore[import-untyped]
 
 from opendv.models.diagnostics import ClarificationQuestion
-from opendv.models.modeling_preferences import ModelingPreferences
+from opendv.models.modeling_preferences import ModelingPreferences, TableClusterResult
 from opendv.models.ontology import GraphAOntology
 from opendv.models.pii_tokenizer import detect_pii_in_column_name
 from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
@@ -135,16 +135,38 @@ def _p1(ctx: _Ctx) -> list[ClarificationQuestion]:
     return out
 
 
-def _p2(ctx: _Ctx, g: nx.DiGraph) -> list[ClarificationQuestion]:
+def _p2(
+    ctx: _Ctx,
+    g: nx.DiGraph,
+    anchor_hub_tables: Collection[str] = (),
+    cluster_result: TableClusterResult | None = None,
+) -> list[ClarificationQuestion]:
     resolved = {_stem(b.root_hub.removeprefix("hub_")) for b in (ctx.d.bridges if ctx.d else ())}
     nodes = sorted(g.nodes())
+
+    supernodes: set[str] = set(anchor_hub_tables)
+    if cluster_result is not None:
+        supernodes.update(cluster_result.anchor_hub_tables)
+        if cluster_result.anchor_hub_clusters:
+            for tid, cid in cluster_result.table_to_cluster.items():
+                if cid in cluster_result.anchor_hub_clusters:
+                    supernodes.add(tid)
+
+    # Prune outgoing edges from super-nodes in O(1) via subgraph_view so DFS
+    # never traverses through an anchor hub while still allowing terminal hits.
+    g_search: nx.DiGraph = (
+        nx.subgraph_view(g, filter_edge=lambda u, _v: u not in supernodes)
+        if supernodes
+        else g
+    )
+
     best_by_ch: dict[str, tuple[list[str], list[str]]] = {}
     for root in nodes:
-        if ctx.st[root] in resolved:
+        if ctx.st[root] in resolved or root in supernodes:
             continue
         paths: list[list[str]] = []
         tgts = [n for n in nodes if n != root]
-        for p in nx.all_simple_paths(g, source=root, target=tgts, cutoff=4):
+        for p in nx.all_simple_paths(g_search, source=root, target=tgts, cutoff=4):
             if len(p) >= 3:
                 paths.append(list(p))
                 if len(paths) >= 25:
@@ -320,6 +342,8 @@ def survey_modeling_hints(
     modeling_preferences: ModelingPreferences | None = None,
     max_questions: int | None = 5,
     offset: int = 0,
+    anchor_hub_tables: Collection[str] = (),
+    cluster_result: TableClusterResult | None = None,
 ) -> tuple[list[ClarificationQuestion], dict[str, int]]:
     """Deterministically survey P1-P4 ambiguities and return paginated questions."""
     tbls = {t.table_id: t for p in profiles for t in p.tables}
@@ -335,7 +359,7 @@ def survey_modeling_hints(
     ans, fg = set(answered_question_ids or ()), _fk_graph(ctx)
     p1, p2, p3 = (
         sorted((q for q in qs if q.question_id not in ans), key=lambda q: q.question_id)
-        for qs in (_p1(ctx), _p2(ctx, fg), _p3(ctx, fg))
+        for qs in (_p1(ctx), _p2(ctx, fg, anchor_hub_tables, cluster_result), _p3(ctx, fg))
     )
     p4 = sorted(
         (q for q in _p4(ctx, fg, modeling_preferences) if q.question_id not in ans),

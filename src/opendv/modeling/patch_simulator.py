@@ -26,7 +26,7 @@ from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.evolution_lock import EvolutionLockSpec
 from opendv.models.json_hasher import sha256_jcs
 from opendv.models.modeling_decisions import ProjectModelingDecision
-from opendv.models.modeling_preferences import ModelingPreferences
+from opendv.models.modeling_preferences import ModelingPreferences, ProvingRowStorePort
 from opendv.models.ontology import GraphAOntology
 from opendv.models.project import OntologyWaiverSpec
 from opendv.models.scoring import (
@@ -79,6 +79,7 @@ def verify_bucket_a_codemods(
     prover: IRRuntimeProver | None = None,
     active_decisions: Sequence[ProjectModelingDecision] = (),
     apply_wave_delta: bool = True,
+    proving_row_store: ProvingRowStorePort | None = None,
 ) -> BucketAVerificationResult:
     """Run Bucket-A L1 codemods, symbolic V1-V6b gates, and decision conflict tagging."""
     sd, sc, bres = run_l1_codemods(
@@ -122,9 +123,13 @@ def verify_bucket_a_codemods(
             verifier_ctx,
             prover=prover,
             active_decisions=active_decisions,
+            proving_row_store=proving_row_store,
         )
     else:
-        rep = run_v1_to_v6_gates(sc, verifier_ctx, prover=prover, include_v6b=True)
+        rep = run_v1_to_v6_gates(
+            sc, verifier_ctx, prover=prover, include_v6b=True,
+            proving_row_store=proving_row_store,
+        )
         attach_conflicting_decision_ids(
             rep, sc, ontology=verifier_ctx.ontology, active_decisions=active_decisions
         )

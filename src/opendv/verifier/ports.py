@@ -11,6 +11,11 @@ from typing import Any, Protocol, runtime_checkable
 
 from pydantic import Field
 
+from opendv.models.conformance import (
+    EnterpriseConformancePack,
+    LogicalPortContractSpec,
+    MountedEntityContractSpec,
+)
 from opendv.models.diagnostics import (
     AntiPatternJustification,
     HorizonQuestion,
@@ -21,7 +26,11 @@ from opendv.models.diagnostics import (
 )
 from opendv.models.events import ExternalMcpReceipt, OcrPageReceipt
 from opendv.models.modeling_decisions import ProjectModelingDecision
-from opendv.models.modeling_preferences import ModelingPreferences, RemediationHint
+from opendv.models.modeling_preferences import (
+    ModelingPreferences,
+    ProvingRowStorePort,
+    RemediationHint,
+)
 from opendv.models.ontology import GraphAOntology
 from opendv.models.policy import CegarPolicy
 from opendv.models.project import EvolutionLockSpec, OntologyWaiverSpec
@@ -46,6 +55,7 @@ class IRRuntimeProver(Protocol):
         target_key_digests_by_table: Mapping[str, Mapping[str, Sequence[int]]] | None = None,
         capped_digest_keys_by_table: Mapping[str, Sequence[str]] | None = None,
         proving_salt: bytes | str | None = None,
+        proving_row_store: ProvingRowStorePort | None = None,
     ) -> IRProverReport:
         """Execute runtime dynamic invariants and AST checks on CertifiedVaultIR."""
         ...
@@ -90,6 +100,9 @@ class VerifierContext(StrictModel):
     modeling_preferences: ModelingPreferences | None = Field(default_factory=ModelingPreferences)
     persisted_waivers: list[AntiPatternJustification] = Field(default_factory=list)
     active_modeling_decisions: tuple[ProjectModelingDecision, ...] = ()
+    conformance_pack: EnterpriseConformancePack | None = None
+    mounted_contracts: list[MountedEntityContractSpec] = Field(default_factory=list)
+    logical_ports: list[LogicalPortContractSpec] = Field(default_factory=list)
 
 
 class VerifierReport(StrictModel):

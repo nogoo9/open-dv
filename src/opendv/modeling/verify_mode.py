@@ -32,6 +32,7 @@ from opendv.models.project import EvolutionLockSpec
 from opendv.models.sources import SourceProfile
 from opendv.models.vault_ir import DraftVaultIR
 from opendv.models.vault_ir_certified import CertifiedVaultIR, SeedRecordsSpec
+from opendv.verifier._v25_conf_mounts import collect_effective_mounts_and_ports
 from opendv.verifier.l1_codemods import run_l1_codemods
 from opendv.verifier.ports import IRRuntimeProver, VerifierContext, VerifierReport
 from opendv.verifier.v2_5_gates import build_evolution_lock_from_certified, run_v1_to_v6_gates
@@ -119,8 +120,24 @@ def _merge_persisted_waivers(
 
 def _build_verifier_context(
     request: VerifyDraftRequest | DVModelingRequest,
+    *,
+    cert_ir: CertifiedVaultIR | None = None,
 ) -> VerifierContext:
     base = request.verifier_ctx or VerifierContext()
+    req_mounts = getattr(request, "mounted_contracts", ()) or ()
+    eff_mounts = list(base.mounted_contracts)
+    eff_ports = list(base.logical_ports)
+    if cert_ir is not None or req_mounts:
+        dummy_ir = cert_ir or CertifiedVaultIR(
+            project_id=request.project_id if isinstance(request, DVModelingRequest) else "draft",
+            ontology_version=(
+                request.ontology.ontology_version if request.ontology is not None else "1.0"
+            ),
+            wave_number=1,
+        )
+        eff_mounts, eff_ports = collect_effective_mounts_and_ports(
+            dummy_ir, [*base.mounted_contracts, *req_mounts], base.logical_ports
+        )
     rows_copy = (
         {k: [dict(r) for r in v] for k, v in request.source_rows_by_table.items()}
         if request.source_rows_by_table is not None
@@ -163,6 +180,8 @@ def _build_verifier_context(
             "real_row_proving": real_row,
             "cdc_volatility_by_table": cdc_copy,
             "fk_turnover_by_table": fk_copy,
+            "mounted_contracts": eff_mounts,
+            "logical_ports": eff_ports,
         }
     )
 
@@ -394,6 +413,7 @@ def verify_draft_vault(
             seed_records=SeedRecordsSpec(),
             column_triage=list(effective_draft.column_triage),
             justifications=list(effective_draft.justifications),
+            mounted_contracts=list(effective_draft.mounted_contracts),
         )
         structural_diags.append(
             VerifierDiagnostic(
@@ -428,8 +448,13 @@ def verify_draft_vault(
             }
         )
 
-    ctx = _build_verifier_context(request)
-    report = run_v1_to_v6_gates(cert_ir, ctx, prover=effective_prover)
+    ctx = _build_verifier_context(request, cert_ir=cert_ir)
+    report = run_v1_to_v6_gates(
+        cert_ir,
+        ctx,
+        prover=effective_prover,
+        proving_row_store=request.proving_row_store,
+    )
     report = _inject_extra_v1_diags(report, structural_diags, request=request)
 
     cert_ir = attach_wave_delta(

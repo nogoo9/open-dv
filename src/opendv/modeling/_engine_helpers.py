@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from opendv.modeling._modeling_progress import OnLiveStateFn, stage_payload, sync_ctx_live_state
+from opendv.modeling._modeling_progress import OnLiveStateFn, stage_payload
+from opendv.modeling._progress_preview import sync_ctx_live_state
 from opendv.modeling.models import (
     CandidateState,
     DVModelingRequest,
@@ -95,6 +96,7 @@ class RunCtx:
     fb_cert: CertifiedVaultIR | None = None
     prior_v8_verdict: HorizonCriticVerdict | None = None
     on_live_state: OnLiveStateFn | None = None
+    disabled_secondary_providers: set[str] = field(default_factory=set)
 
 
 def emit_run_event(

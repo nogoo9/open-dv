@@ -16,6 +16,13 @@ from opendv.grounding.kernel.pii_core import (
 from opendv.grounding.spi import KnowledgeSource
 from opendv.grounding.structured import steward_context as sc
 from opendv.grounding.structured._candidate_inputs import build_candidate_channel_inputs
+from opendv.grounding.structured._conformance_recall import (
+    ConformanceHubCandidate,
+    build_conformance_knowledge_items,
+    collect_active_conformance_contracts,
+    rank_conformance_hub_candidates,
+    recall_conformance_hits,
+)
 from opendv.grounding.structured._desc_cleaner import CleanedDescriptionResult
 from opendv.grounding.structured._desc_recall import (
     recall_by_description,
@@ -167,6 +174,7 @@ def recall_column_stage1(
     anc_on: bool,
     enable_description_recall: bool,
     cleaned_descs: CleanedDescriptionResult | None,
+    conformance_hits: Sequence[RecallHit] = (),
 ) -> tuple[ColumnCalibrationContext, list[CandidateChannelInputs], str | None, bool]:
     """Run Stage-1 recall (primary BM25 + gated description BM25 + surface) for one column."""
     cn = col.column_name
@@ -227,6 +235,8 @@ def recall_column_stage1(
             structural_patterns=pats,
         )
         merge_recall_hits(mm, shits)
+        if conformance_hits:
+            merge_recall_hits(mm, conformance_hits)
         merged = sorted(mm.values(), key=lambda h: (-h.raw_score, h.entry_id))[:25]
         evl = source.evaluate_structured_candidates(col, prof, merged, table_context=st.tctx)
         chk = any(pats.get(k, 0.0) >= 0.50 for k in get_checksum_validator_keys())
@@ -380,13 +390,18 @@ def assign_rerank_packet(source: KnowledgeSource, d: ColumnSymbolicDraft) -> Rer
 
 
 __all__ = [
+    "ConformanceHubCandidate",
     "TableStage1State",
     "assign_rerank_packet",
     "build_candidate_channel_inputs",
+    "build_conformance_knowledge_items",
     "build_fk_neighbors",
+    "collect_active_conformance_contracts",
     "is_fk_column",
     "merge_recall_hits",
     "prepare_table_stage1",
+    "rank_conformance_hub_candidates",
     "recall_column_stage1",
+    "recall_conformance_hits",
     "resolve_fk_targets",
 ]

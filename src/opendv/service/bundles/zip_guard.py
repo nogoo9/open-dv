@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-import errno
-import json
 import os
-import re
 import zipfile
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Final
 
@@ -32,15 +29,45 @@ from opendv.models._security_guards import (
 from opendv.models._security_guards import (
     _is_reparse_or_symlink as _sg_is_reparse_or_symlink,
 )
-from opendv.models._security_guards import (
-    reject_symlinks_on_path_and_ancestors as _sg_reject_symlinks_on_path_and_ancestors,
-)
-from opendv.models._security_guards import (
-    safe_open_no_follow as _sg_safe_open_no_follow,
-)
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.json_hasher import CanonicalizationError, loads_jcs
 from opendv.models.project import BundleManifest, TargetManifest
+from opendv.service.bundles._streaming_json_array import (
+    is_decomposable_artifact_group_member,
+    stream_json_array_member,
+)
+from opendv.service.bundles._streaming_jsonl import (
+    MAX_BLOB_SHARDS,
+    MAX_JSON_NESTING_DEPTH,
+    MAX_JSONL_LINE_BYTES,
+    MAX_STREAMED_BUNDLE_UNCOMPRESSED_BYTES,
+    MAX_STREAMED_JSONL_BYTES,
+    check_json_nesting_depth,
+    is_blob_shard_member,
+    is_under_blobs_dir,
+)
+from opendv.service.bundles._streaming_jsonl import (
+    parse_json_bounded as _sj_parse_json_bounded,
+)
+from opendv.service.bundles._streaming_jsonl import (
+    parse_jsonl_bounded as _sj_parse_jsonl_bounded,
+)
+from opendv.service.bundles._streaming_jsonl_verify import (
+    peek_bundle_manifest_project_id,
+    verify_blob_shard_member,
+    verify_non_blob_jsonl_member,
+)
+from opendv.service.bundles._zip_guard_io import (
+    FORBIDDEN_INTERNAL_NAMES as _FORBIDDEN_INTERNAL_NAMES,
+)
+from opendv.service.bundles._zip_guard_io import (
+    FORBIDDEN_INTERNAL_PREFIXES as _FORBIDDEN_INTERNAL_PREFIXES,
+)
+from opendv.service.bundles._zip_guard_io import (
+    open_archive_fd,
+    reject_symlinks_io,
+    safe_extract_binary_entries_io,
+    safe_open_no_follow_io,
+)
 
 MAX_BUNDLE_UNCOMPRESSED_BYTES: Final[int] = MAX_ARCHIVE_UNCOMPRESSED_BYTES
 MAX_BUNDLE_ENTRIES: Final[int] = MAX_ARCHIVE_ENTRIES
@@ -52,40 +79,20 @@ WIN_REPARSE_ATTR: Final[int] = _SG_WIN_REPARSE_ATTR
 MAX_MANIFEST_BYTES: Final[int] = 4 * 1024 * 1024
 MAX_TOTAL_JSON_BYTES: Final[int] = 32 * 1024 * 1024
 MAX_JSON_OBJECT_BYTES: Final[int] = 16 * 1024 * 1024
-MAX_JSON_NESTING_DEPTH: Final[int] = 64
 TARGET_MANIFEST_ENTRY: Final[str] = "targets/duckdb_local/target_manifest.json"
 _UNSET: Final[object] = object()
-
-_JSON_LEX_RE: Final[re.Pattern[str]] = re.compile(r'\\.|["{}\[\]]', re.DOTALL)
-_FORBIDDEN_INTERNAL_NAMES: Final[frozenset[str]] = frozenset(
-    {
-        "secrets.json",
-        "project.sqlite",
-        "project.sqlite-wal",
-        "project.sqlite-shm",
-        "runtime.sqlite",
-        "runtime.sqlite-wal",
-        "runtime.sqlite-shm",
-    }
-)
-_FORBIDDEN_INTERNAL_PREFIXES: Final[tuple[str, ...]] = (
-    ".lock",
-    ".staging",
-    ".tmp",
-    ".runtime",
-    ".trash-",
-    ".backup-replace-",
-)
 
 
 @dataclass(frozen=True, slots=True)
 class VerifiedBundle:
-    """In-memory verified contents of an .opendv.zip archive before any disk extraction."""
+    """Compact Pass-1 verification metadata for an `.opendv.zip` (zero buffered blob payloads)."""
 
     manifest: BundleManifest
-    json_entries: dict[str, bytes]
+    json_entry_names: tuple[str, ...]
     binary_entries: tuple[str, ...]
     total_uncompressed_bytes: int
+    blob_entry_names: tuple[str, ...] = ()
+    verified_blob_kinds: dict[str, str] = field(default_factory=dict)
 
 
 def _sec_error(
@@ -113,11 +120,7 @@ def reject_symlinks_on_path_and_ancestors(
     stop_roots: Sequence[Path] = (),
 ) -> None:
     """Reject '..' segments and symlinks/reparse points on target and its ancestors."""
-    _sg_reject_symlinks_on_path_and_ancestors(
-        target,
-        stop_roots=stop_roots,
-        reparse_check=_effective_reparse_check(),
-    )
+    reject_symlinks_io(target, stop_roots=stop_roots, reparse_check=_effective_reparse_check())
 
 
 def safe_open_no_follow(
@@ -128,20 +131,9 @@ def safe_open_no_follow(
     stop_roots: Sequence[Path] = (),
 ) -> int:
     """Open a file with O_NOFOLLOW/O_BINARY after checking parent has no symlinks."""
-    try:
-        return _sg_safe_open_no_follow(
-            path,
-            flags,
-            mode,
-            stop_roots=stop_roots,
-            reparse_check=_effective_reparse_check(),
-        )
-    except OSError as exc:
-        if exc.errno == getattr(errno, "ELOOP", -1):
-            raise _sec_error(
-                f"Symlink or reparse loop (ELOOP) rejected opening '{path}': {exc}"
-            ) from exc
-        raise
+    return safe_open_no_follow_io(
+        path, flags, mode, stop_roots=stop_roots, reparse_check=_effective_reparse_check()
+    )
 
 
 def validate_archive_member(
@@ -173,34 +165,6 @@ def _is_json_member(rel_posix: str) -> bool:
     )
 
 
-def check_json_nesting_depth(
-    text: str,
-    *,
-    max_depth: int = MAX_JSON_NESTING_DEPTH,
-    label: str = "json",
-) -> None:
-    """Verify structural JSON bracket/brace nesting depth <= max_depth before json.loads."""
-    depth = 0
-    in_string = False
-    for match in _JSON_LEX_RE.finditer(text):
-        tok = match.group(0)
-        if in_string:
-            if tok == '"':
-                in_string = False
-        elif tok == '"':
-            in_string = True
-        elif tok in ("{", "["):
-            depth += 1
-            if depth > max_depth:
-                raise _sec_error(
-                    f"JSON nesting depth exceeds {max_depth} limit in '{label}'."
-                )
-        elif tok in ("}", "]"):
-            depth = max(0, depth - 1)
-        elif tok.startswith("\\"):
-            raise _sec_error(f"Invalid escape outside JSON string in '{label}'.")
-
-
 def parse_json_bounded(
     raw: bytes,
     *,
@@ -209,26 +173,7 @@ def parse_json_bounded(
     label: str = "json",
 ) -> Any:
     """Decode and parse UTF-8 JSON bytes enforcing byte-size and nesting-depth caps."""
-    if len(raw) > max_bytes:
-        raise _sec_error(
-            f"JSON entry '{label}' exceeds {max_bytes} byte limit.",
-            ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED,
-        )
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise _sec_error(f"Invalid UTF-8 in bundle entry '{label}': {exc}") from exc
-    check_json_nesting_depth(text, max_depth=max_depth, label=label)
-    try:
-        return loads_jcs(text)
-    except (
-        json.JSONDecodeError,
-        RecursionError,
-        CanonicalizationError,
-        OverflowError,
-        ValueError,
-    ) as exc:
-        raise _sec_error(f"Invalid JSON in bundle entry '{label}': {exc}") from exc
+    return _sj_parse_json_bounded(raw, max_bytes=max_bytes, max_depth=max_depth, label=label)
 
 
 def parse_jsonl_bounded(
@@ -239,49 +184,9 @@ def parse_jsonl_bounded(
     label: str = "jsonl",
 ) -> list[dict[str, Any]]:
     """Decode and parse UTF-8 JSONL bytes enforcing per-line byte-size and depth caps."""
-    if not raw:
-        return []
-    rows: list[dict[str, Any]] = []
-    for line_bytes in raw.splitlines():
-        stripped_bytes = line_bytes.strip()
-        if not stripped_bytes:
-            continue
-        obj = parse_json_bounded(
-            stripped_bytes,
-            max_bytes=max_line_bytes,
-            max_depth=max_depth,
-            label=label,
-        )
-        if not isinstance(obj, dict):
-            raise _sec_error(
-                f"Invalid JSONL line in '{label}': expected JSON object."
-            )
-        rows.append(obj)
-    return rows
-
-
-def _open_archive_fd(zip_path: Path, stop_roots: Sequence[Path]) -> tuple[int, int]:
-    try:
-        fd = safe_open_no_follow(zip_path, os.O_RDONLY, stop_roots=stop_roots)
-    except OpenDVError:
-        raise
-    except FileNotFoundError as exc:
-        raise OpenDVError(
-            f"Bundle archive not found: {zip_path}",
-            error_code=ErrorCode.RESOURCE_NOT_FOUND,
-        ) from exc
-    except OSError as exc:
-        raise _sec_error(
-            f"Cannot safely open bundle archive '{zip_path.name}': {exc}"
-        ) from exc
-    try:
-        zip_disk_size = os.fstat(fd).st_size
-    except OSError as exc:
-        os.close(fd)
-        raise _sec_error(
-            f"Cannot stat bundle archive '{zip_path.name}': {exc}"
-        ) from exc
-    return fd, zip_disk_size
+    return _sj_parse_jsonl_bounded(
+        raw, max_line_bytes=max_line_bytes, max_depth=max_depth, label=label
+    )
 
 
 def _stream_bundle_member(
@@ -309,6 +214,41 @@ def _stream_bundle_member(
         corrupt_error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION,
         on_chunk=on_chunk,
     )
+
+
+def _verify_json_bytes_member(
+    zf: zipfile.ZipFile,
+    info: zipfile.ZipInfo,
+    *,
+    rel_posix: str,
+    zip_disk_size: int,
+    non_blob_bytes: int,
+    total_json_bytes: int,
+) -> tuple[str, int, Any]:
+    buf = bytearray()
+    entry_so_far = 0
+
+    def _on_chunk(chunk: bytes) -> None:
+        nonlocal entry_so_far
+        entry_so_far += len(chunk)
+        if total_json_bytes + entry_so_far > MAX_TOTAL_JSON_BYTES:
+            raise _sec_error(
+                f"Total decoded JSON exceeds {MAX_TOTAL_JSON_BYTES} byte limit.",
+                ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED,
+            )
+        if entry_so_far > MAX_JSON_OBJECT_BYTES:
+            raise _sec_error(
+                f"JSON entry '{rel_posix}' exceeds {MAX_JSON_OBJECT_BYTES} byte limit.",
+                ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED,
+            )
+        buf.extend(chunk)
+
+    digest, entry_bytes = _stream_bundle_member(
+        zf, info, rel_posix=rel_posix, zip_disk_size=zip_disk_size,
+        max_total_bytes=MAX_BUNDLE_UNCOMPRESSED_BYTES,
+        total_so_far=non_blob_bytes, on_chunk=_on_chunk,
+    )
+    return digest, entry_bytes, parse_json_bounded(bytes(buf), label=rel_posix)
 
 
 def _verify_open_zipfile(zf: zipfile.ZipFile, *, zip_disk_size: int) -> VerifiedBundle:
@@ -363,54 +303,101 @@ def _verify_open_zipfile(zf: zipfile.ZipFile, *, zip_disk_size: int) -> Verified
         )
 
     total_uncompressed = manifest_bytes
+    non_blob_bytes = manifest_bytes
     total_json_bytes = manifest_bytes
-    actual_digests: dict[str, tuple[str, int]] = {}
-    json_entries: dict[str, bytes] = {"manifest.json": manifest_raw}
+    streamed_jsonl_bytes = 0
+    blob_shard_count = 0
+    json_entry_names: list[str] = ["manifest.json"]
+    blob_entry_names: list[str] = []
+    verified_blob_kinds: dict[str, str] = {}
     binary_entries: list[str] = []
     parsed_target_manifest: Any = _UNSET
 
     for rel_posix, info in clean_infos:
         if rel_posix == "manifest.json":
             continue
-        is_binary = _is_binary_member(rel_posix)
-        is_json = _is_json_member(rel_posix)
-        is_jsonl = rel_posix.lower().endswith(".jsonl")
-        buf = bytearray()
-        entry_so_far = 0
-
-        def _on_json_chunk(
-            chunk: bytes,
-            *,
-            _buf: bytearray = buf,
-            _rel: str = rel_posix,
-            _is_jsonl: bool = is_jsonl,
-        ) -> None:
-            nonlocal total_json_bytes, entry_so_far
-            entry_so_far += len(chunk)
-            total_json_bytes += len(chunk)
-            if total_json_bytes > MAX_TOTAL_JSON_BYTES:
+        if is_under_blobs_dir(rel_posix):
+            if not is_blob_shard_member(rel_posix):
+                raise _sec_error(f"Non-JSONL entry forbidden under '{rel_posix}'.")
+            blob_shard_count += 1
+            if blob_shard_count > MAX_BLOB_SHARDS:
                 raise _sec_error(
-                    f"Total decoded JSON exceeds {MAX_TOTAL_JSON_BYTES} byte limit.",
+                    f"Blob shard count exceeds limit of {MAX_BLOB_SHARDS}.",
                     ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED,
                 )
-            if not _is_jsonl and entry_so_far > MAX_JSON_OBJECT_BYTES:
+            digest, entry_bytes = verify_blob_shard_member(
+                zf, info, rel_posix=rel_posix, zip_disk_size=zip_disk_size,
+                total_so_far=total_uncompressed, streamed_jsonl_so_far=streamed_jsonl_bytes,
+                verified_blob_kinds=verified_blob_kinds,
+                max_bundle_bytes=MAX_STREAMED_BUNDLE_UNCOMPRESSED_BYTES,
+                max_streamed_jsonl_bytes=MAX_STREAMED_JSONL_BYTES,
+                max_line_bytes=MAX_JSONL_LINE_BYTES, max_depth=MAX_JSON_NESTING_DEPTH,
+                max_ratio=MAX_COMPRESSION_RATIO,
+                ratio_min_entry_bytes=RATIO_CHECK_THRESHOLD_BYTES, chunk_size=CHUNK_SIZE,
+            )
+            streamed_jsonl_bytes += entry_bytes
+            total_uncompressed += entry_bytes
+            blob_entry_names.append(rel_posix)
+        else:
+            is_binary = _is_binary_member(rel_posix)
+            is_json = _is_json_member(rel_posix)
+            if is_json and rel_posix.lower().endswith(".jsonl"):
+                digest, entry_bytes = verify_non_blob_jsonl_member(
+                    zf, info, rel_posix=rel_posix, zip_disk_size=zip_disk_size,
+                    total_so_far=non_blob_bytes, total_json_so_far=total_json_bytes,
+                    max_bundle_bytes=MAX_BUNDLE_UNCOMPRESSED_BYTES,
+                    max_total_json_bytes=MAX_TOTAL_JSON_BYTES,
+                    max_line_bytes=MAX_JSON_OBJECT_BYTES, max_depth=MAX_JSON_NESTING_DEPTH,
+                    max_ratio=MAX_COMPRESSION_RATIO,
+                    ratio_min_entry_bytes=RATIO_CHECK_THRESHOLD_BYTES, chunk_size=CHUNK_SIZE,
+                )
+                total_json_bytes += entry_bytes
+                non_blob_bytes += entry_bytes
+                json_entry_names.append(rel_posix)
+            elif is_json and is_decomposable_artifact_group_member(rel_posix):
+                def _validate_elem(raw: bytes, lbl: str = rel_posix) -> None:
+                    parse_json_bounded(
+                        raw, max_bytes=MAX_JSON_OBJECT_BYTES, max_depth=MAX_JSON_NESTING_DEPTH,
+                        label=lbl,
+                    )
+
+                digest, entry_bytes = stream_json_array_member(
+                    zf, info, rel_posix=rel_posix, zip_disk_size=zip_disk_size,
+                    total_so_far=total_uncompressed, streamed_so_far=streamed_jsonl_bytes,
+                    max_bundle_bytes=MAX_STREAMED_BUNDLE_UNCOMPRESSED_BYTES,
+                    max_streamed_bytes=MAX_STREAMED_JSONL_BYTES,
+                    max_element_bytes=MAX_JSON_OBJECT_BYTES, max_depth=MAX_JSON_NESTING_DEPTH,
+                    max_ratio=MAX_COMPRESSION_RATIO,
+                    ratio_min_entry_bytes=RATIO_CHECK_THRESHOLD_BYTES, chunk_size=CHUNK_SIZE,
+                    on_element=_validate_elem,
+                )
+                streamed_jsonl_bytes += entry_bytes
+                json_entry_names.append(rel_posix)
+            elif is_json:
+                digest, entry_bytes, parsed_obj = _verify_json_bytes_member(
+                    zf, info, rel_posix=rel_posix, zip_disk_size=zip_disk_size,
+                    non_blob_bytes=non_blob_bytes, total_json_bytes=total_json_bytes,
+                )
+                total_json_bytes += entry_bytes
+                non_blob_bytes += entry_bytes
+                if rel_posix.lower() == TARGET_MANIFEST_ENTRY:
+                    parsed_target_manifest = parsed_obj
+                json_entry_names.append(rel_posix)
+            else:
+                digest, entry_bytes = _stream_bundle_member(
+                    zf, info, rel_posix=rel_posix, zip_disk_size=zip_disk_size,
+                    max_total_bytes=MAX_BUNDLE_UNCOMPRESSED_BYTES,
+                    total_so_far=non_blob_bytes, on_chunk=None,
+                )
+                non_blob_bytes += entry_bytes
+                if is_binary:
+                    binary_entries.append(rel_posix)
+            total_uncompressed += entry_bytes
+            if total_uncompressed > MAX_STREAMED_BUNDLE_UNCOMPRESSED_BYTES:
                 raise _sec_error(
-                    f"JSON entry '{_rel}' exceeds {MAX_JSON_OBJECT_BYTES} byte limit.",
+                    f"Archive size exceeds {MAX_STREAMED_BUNDLE_UNCOMPRESSED_BYTES} byte limit.",
                     ErrorCode.ARCHIVE_SIZE_LIMIT_EXCEEDED,
                 )
-            _buf.extend(chunk)
-
-        digest, entry_bytes = _stream_bundle_member(
-            zf,
-            info,
-            rel_posix=rel_posix,
-            zip_disk_size=zip_disk_size,
-            max_total_bytes=MAX_BUNDLE_UNCOMPRESSED_BYTES,
-            total_so_far=total_uncompressed,
-            on_chunk=_on_json_chunk if is_json else None,
-        )
-        total_uncompressed += entry_bytes
-        actual_digests[rel_posix] = (digest, entry_bytes)
 
         expected_digest = manifest.entries[rel_posix]
         if (
@@ -422,18 +409,6 @@ def _verify_open_zipfile(zf: zipfile.ZipFile, *, zip_disk_size: int) -> Verified
                 ErrorCode.BUNDLE_HASH_MISMATCH,
             )
 
-        if is_json:
-            raw_entry = bytes(buf)
-            if is_jsonl:
-                parse_jsonl_bounded(raw_entry, label=rel_posix)
-            else:
-                parsed_obj = parse_json_bounded(raw_entry, label=rel_posix)
-                if rel_posix.lower() == TARGET_MANIFEST_ENTRY:
-                    parsed_target_manifest = parsed_obj
-            json_entries[rel_posix] = raw_entry
-        elif is_binary:
-            binary_entries.append(rel_posix)
-
     if parsed_target_manifest is not _UNSET:
         try:
             TargetManifest.model_validate(parsed_target_manifest)
@@ -442,7 +417,9 @@ def _verify_open_zipfile(zf: zipfile.ZipFile, *, zip_disk_size: int) -> Verified
 
     return VerifiedBundle(
         manifest=manifest,
-        json_entries=json_entries,
+        json_entry_names=tuple(json_entry_names),
+        blob_entry_names=tuple(blob_entry_names),
+        verified_blob_kinds=verified_blob_kinds,
         binary_entries=tuple(binary_entries),
         total_uncompressed_bytes=total_uncompressed,
     )
@@ -456,7 +433,9 @@ def open_verified_archive(
 ) -> Iterator[tuple[VerifiedBundle, zipfile.ZipFile]]:
     """Verify an .opendv.zip via a single O_NOFOLLOW handle and yield (VerifiedBundle, ZipFile)."""
     norm_stops = build_stop_roots(stop_roots) if stop_roots else ()
-    fd, zip_disk_size = _open_archive_fd(zip_path, norm_stops)
+    fd, zip_disk_size = open_archive_fd(
+        zip_path, norm_stops, reparse_check=_effective_reparse_check()
+    )
     try:
         stream = os.fdopen(fd, "rb")
     except Exception:
@@ -475,6 +454,17 @@ def open_verified_archive(
             yield verified, zf
 
 
+def peek_bundle_project_id(zip_path: Path, *, stop_roots: Sequence[Path] = ()) -> str:
+    """Safely open an `.opendv.zip` via O_NOFOLLOW and return `manifest.json`'s `project_id`."""
+    return peek_bundle_manifest_project_id(
+        zip_path,
+        max_manifest_bytes=MAX_MANIFEST_BYTES,
+        stop_roots=stop_roots,
+        forbidden_names=_FORBIDDEN_INTERNAL_NAMES,
+        forbidden_prefixes=_FORBIDDEN_INTERNAL_PREFIXES,
+    )
+
+
 def inspect_and_verify_archive(
     zip_path: Path,
     *,
@@ -483,41 +473,6 @@ def inspect_and_verify_archive(
     """Verify all ZipInfo headers, limits, ratios, and manifest SHA-256 strictly in memory."""
     with open_verified_archive(zip_path, stop_roots=stop_roots) as (verified, _zf):
         return verified
-
-
-def _extract_from_zipfile(
-    zf: zipfile.ZipFile,
-    binary_entries: Sequence[str],
-    staging_root: Path,
-    extract_stops: tuple[Path, ...],
-) -> list[Path]:
-    extracted: list[Path] = []
-    for rel_posix in binary_entries:
-        dest = staging_root / Path(*PurePosixPath(rel_posix).parts)
-        reject_symlinks_on_path_and_ancestors(dest.parent, stop_roots=extract_stops)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        validate_containment(staging_root, dest)
-        fd = safe_open_no_follow(
-            dest,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-            0o600,
-            stop_roots=extract_stops,
-        )
-        try:
-            try:
-                out_raw = os.fdopen(fd, "wb")
-            except Exception:
-                os.close(fd)
-                raise
-            with out_raw as out_f, zf.open(rel_posix, "r") as in_f:
-                while chunk := in_f.read(CHUNK_SIZE):
-                    out_f.write(chunk)
-                out_f.flush()
-        except Exception:
-            dest.unlink(missing_ok=True)
-            raise
-        extracted.append(dest)
-    return extracted
 
 
 def safe_extract_binary_entries(
@@ -529,40 +484,29 @@ def safe_extract_binary_entries(
     zf: zipfile.ZipFile | None = None,
 ) -> list[Path]:
     """Safely extract already-verified binary entries into staging_root via O_NOFOLLOW."""
-    if not binary_entries:
-        return []
-    norm_stops = build_stop_roots(stop_roots) if stop_roots else ()
-    reject_symlinks_on_path_and_ancestors(staging_root, stop_roots=norm_stops)
-    extract_stops = build_stop_roots([staging_root, *norm_stops])
-    if zf is not None:
-        return _extract_from_zipfile(zf, binary_entries, staging_root, extract_stops)
-    if zip_path is None:
-        raise _sec_error("Either zip_path or an open zf handle is required for extraction.")
-    fd, _ = _open_archive_fd(zip_path, norm_stops)
-    try:
-        stream = os.fdopen(fd, "rb")
-    except Exception:
-        os.close(fd)
-        raise
-    with stream:
-        try:
-            opened_zf = zipfile.ZipFile(stream, "r")
-        except (zipfile.BadZipFile, OSError) as exc:
-            raise _sec_error(
-                f"Invalid .opendv.zip archive '{zip_path.name}': {exc}"
-            ) from exc
-        with opened_zf:
-            return _extract_from_zipfile(opened_zf, binary_entries, staging_root, extract_stops)
+    return safe_extract_binary_entries_io(
+        zip_path,
+        binary_entries,
+        staging_root,
+        stop_roots=stop_roots,
+        zf=zf,
+        chunk_size=CHUNK_SIZE,
+        reparse_check=_effective_reparse_check(),
+    )
 
 
 __all__ = [
     "CHUNK_SIZE",
+    "MAX_BLOB_SHARDS",
     "MAX_BUNDLE_ENTRIES",
     "MAX_BUNDLE_UNCOMPRESSED_BYTES",
     "MAX_COMPRESSION_RATIO",
+    "MAX_JSONL_LINE_BYTES",
     "MAX_JSON_NESTING_DEPTH",
     "MAX_JSON_OBJECT_BYTES",
     "MAX_MANIFEST_BYTES",
+    "MAX_STREAMED_BUNDLE_UNCOMPRESSED_BYTES",
+    "MAX_STREAMED_JSONL_BYTES",
     "MAX_TOTAL_JSON_BYTES",
     "RATIO_CHECK_THRESHOLD_BYTES",
     "TARGET_MANIFEST_ENTRY",
@@ -574,6 +518,7 @@ __all__ = [
     "open_verified_archive",
     "parse_json_bounded",
     "parse_jsonl_bounded",
+    "peek_bundle_project_id",
     "reject_symlinks_on_path_and_ancestors",
     "safe_extract_binary_entries",
     "safe_open_no_follow",

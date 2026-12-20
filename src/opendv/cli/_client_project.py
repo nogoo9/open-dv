@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from opendv.cli._client_workflows import CliWorkflowMixin, esc_non_blank, proj_route
+from opendv.cli._client_conformance import CliConformanceMixin
+from opendv.cli._client_workflows import esc_non_blank, proj_route
 from opendv.models import ErrorCode, OpenDVError, ProjectState
 from opendv.models.project_spi import (
     LeaseRecord,
@@ -14,7 +15,7 @@ from opendv.models.project_spi import (
 )
 
 
-class CliProjectMixin(CliWorkflowMixin):
+class CliProjectMixin(CliConformanceMixin):
     """Project verification, wave, and lease operations mixed into `CliClient`."""
 
     def verify_project(self, project_id: str) -> ProjectVerifyReport:

@@ -8,7 +8,25 @@ from typing import Any, Literal
 from pydantic import Field, field_validator, model_validator
 
 from opendv.models._portable_type_parser import PortableLogicalType
-from opendv.models.diagnostics import StrictModel
+from opendv.models._predicate_eval import PredicateNode
+from opendv.models.diagnostics import KeyTierEnum, StrictModel
+
+LinkKind = Literal[
+    "STANDARD",
+    "TRANSACTIONAL",
+    "SAME_AS",
+    "HIERARCHICAL",
+    "UNSTRUCTURED_EXTRACTION_LINK",
+]
+
+SatKind = Literal[
+    "STANDARD",
+    "MAS",
+    "ESAT",
+    "PII",
+    "AI_PROVENANCE_SATELLITE",
+    "EXT",
+]
 
 _SAFE_PATH_SEG_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
 
@@ -172,12 +190,48 @@ class PhysicalLayoutHints(StrictModel):
     iceberg_tags: dict[str, str] = Field(default_factory=dict)
 
 
+class LinkParticipantHashSpec(StrictModel):
+    """Per-participant Algorithm A.5 hash specification inside a Link HashRecipeSpec."""
+
+    hub_name: str = ""
+    role_name: str
+    target_hub_binding_table_id: str | None = None
+    bkcc_literal: str | None = None
+    bkcc_col: str | None = None
+    key_tier: KeyTierEnum = "TIER_2_ENTERPRISE_SOR"
+    source_columns: list[str]
+    unknown_predicate: PredicateNode | None = None
+    error_predicate: PredicateNode | None = None
+    is_degenerate: bool = False
+    is_nullable: bool | None = None
+
+
+class HashRecipeSpec(StrictModel):
+    """Storage-neutral Algorithm A.5 hash recipe lowered by target compilers."""
+
+    target_col: str = Field(min_length=1)
+    recipe_kind: Literal["HUB_HK", "LINK_HK", "SAT_HASH_DIFF"]
+    bkcc_literal: str | None = None
+    bkcc_col: str | None = None
+    source_columns: list[str]
+    sort_alphabetically: bool
+    key_columns: list[str] = Field(default_factory=list)
+    participant_specs: list[LinkParticipantHashSpec] = Field(default_factory=list)
+    unknown_predicate: PredicateNode | None = None
+    error_predicate: PredicateNode | None = None
+    is_optional_inapplicable: bool = False
+
+
 __all__ = [
     "DraftPitSpec",
     "DraftStagingSpec",
+    "HashRecipeSpec",
     "IRField",
     "LateralUnnestSpec",
+    "LinkKind",
+    "LinkParticipantHashSpec",
     "PhysicalLayoutHints",
+    "SatKind",
     "StructuredExtractSpec",
     "_assert_monotonic_field_ids",
 ]

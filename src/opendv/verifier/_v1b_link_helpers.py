@@ -6,16 +6,93 @@ Zero duckdb, sqlglot, opendv.sources, opendv.modeling, or opendv.service imports
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
+from opendv.models.diagnostics import AntiPatternJustification, VerifierDiagnostic
+from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.ontology import (
     CanonicalBusinessConcept,
     ConceptTableBinding,
     GraphAOntology,
     OntologyRelationship,
 )
+from opendv.models.project import OntologyWaiverSpec
 from opendv.models.sources import ColumnProfile
 from opendv.models.vault_ir_certified import CertifiedVaultIR
+
+_KW_SPEC: dict[str, str] = {
+    "DV-STR-018": (
+        "defer,omit,skip,exclude,collapse,merge,hierarchy,subtype,parent,single hub,shared hub,wave"
+    ),
+    "DV-STR-019": ("defer,omit,skip,denormaliz,relationship,link,role,hierarchy,degenerate,wave"),
+    "DV-STR-020": (
+        "keep_in_satellite,keep in satellite,satellite,defer,omit,skip,enum,reference,ref_"
+    ),
+    "DV-STR-022": (
+        "tier,bkcc,surrogate,local,scoped,key_authority,key authority,crosswalk,override"
+    ),
+}
+_V1B_DECISION_KEYWORDS: dict[str, tuple[str, ...]] = {
+    rid: tuple(raw.split(",")) for rid, raw in _KW_SPEC.items()
+}
+_FUTURE_WAVE_RE = re.compile(
+    r"(?i)\b(?:next|future|later|subsequent)\s+wave\b|\bwave[\s_-]*(?:[2-9]\d*|1\d+)\b"
+)
+
+
+def cfs(vals: Iterable[str]) -> set[str]:
+    """Return stripped casefolded non-empty strings."""
+    return {s for v in vals if (s := v.strip().casefold())}
+
+
+def is_v1b_waived_or_decided(
+    d: VerifierDiagnostic,
+    scope_names: frozenset[str],
+    scope_tables: frozenset[str],
+    ir_justs: Sequence[AntiPatternJustification],
+    justs: Sequence[AntiPatternJustification],
+    ont_waivers: Sequence[OntologyWaiverSpec],
+    decisions: Sequence[ProjectModelingDecision],
+) -> bool:
+    """Return True if a waivable V1b diagnostic is waived or resolved by an active decision."""
+    if not d.waivable:
+        return False
+    wid, uri_set = d.suggested_waiver_id, ({d.concept_uri} if d.concept_uri else set())
+    e_tgts, ow_tgts = {d.entity_name, "*"} | uri_set, {d.entity_name} | uri_set
+    if any(
+        (j.actor == "human" or j.reviewed_by_v7)
+        and ((j.rule_id == d.rule_id and j.entity_name in e_tgts) or (wid and j.waiver_id == wid))
+        for j in (*ir_justs, *justs)
+    ):
+        return True
+    if any(
+        ow.rule_id == d.rule_id and (ow.concept_uri in ow_tgts or (wid and ow.waiver_id == wid))
+        for ow in ont_waivers
+    ):
+        return True
+    t_names, t_tbls = cfs(scope_names), cfs(scope_tables)
+    kws, rid_cf = _V1B_DECISION_KEYWORDS.get(d.rule_id, ()), d.rule_id.casefold()
+    for dec in decisions:
+        if dec.status != "ACTIVE":
+            continue
+        s_ent, s_tbl = cfs((*dec.scope_entities, *dec.scope_concepts)), cfs(dec.scope_tables)
+        if not ((s_ent & t_names) or (s_tbl & t_tbls)):
+            continue
+        if wid and wid in dec.linked_waiver_ids:
+            return True
+        blob = " ".join(
+            p
+            for p in (
+                dec.risk_category, dec.title, dec.selected_option_id,
+                dec.selected_option_label, dec.custom_direction, dec.rationale, dec.dedup_key,
+            )
+            if p
+        ).casefold()
+        if rid_cf in blob or any(
+            (_FUTURE_WAVE_RE.search(blob) is not None if kw == "wave" else kw in blob) for kw in kws
+        ):
+            return True
+    return False
 
 
 def norm_entity_slug(name: str) -> str:

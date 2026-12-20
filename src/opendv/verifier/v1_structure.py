@@ -7,6 +7,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from opendv.models.conformance import (
+    EnterpriseConformancePack,
+    LogicalPortContractSpec,
+    MountedEntityContractSpec,
+)
 from opendv.models.diagnostics import AntiPatternJustification, VerifierDiagnostic
 from opendv.models.modeling_decisions import ProjectModelingDecision
 from opendv.models.modeling_preferences import ModelingPreferences
@@ -26,6 +31,10 @@ from opendv.verifier._v1b_link_helpers import are_hubs_linked_subentities
 from opendv.verifier._v1b_ontology_alignment import (
     norm_entity_slug,
     verify_v1b_forward_ontology_alignment,
+)
+from opendv.verifier._v25_conf_rules import (
+    validate_pit_bridges_with_mounts,
+    verify_v1_conformance,
 )
 
 
@@ -214,9 +223,14 @@ def verify_v1_structure(
     active_modeling_decisions: Sequence[ProjectModelingDecision] = (),
     modeling_preferences: ModelingPreferences | None = None,
     evolution_locks: EvolutionLockSpec | None = None,
+    conformance_pack: EnterpriseConformancePack | None = None,
+    mounted_contracts: Sequence[MountedEntityContractSpec] = (),
+    logical_ports: Sequence[LogicalPortContractSpec] = (),
 ) -> list[VerifierDiagnostic]:
     """Run Gate V1 symbolic DAG topology and column triage checks."""
-    diags = check_v1_dag_rules(ir)
+    diags = check_v1_dag_rules(
+        ir, mounted_contracts=mounted_contracts, logical_ports=logical_ports
+    )
     ont_index = _index_ontology_concepts(ontology) if ontology is not None else None
     if (
         ontology is not None
@@ -250,8 +264,19 @@ def verify_v1_structure(
         ]
     diags.extend(_validate_hub_inv05_and_raw_bks(ir, profiles))
     diags.extend(validate_survivorship_and_z4_types(ir))
-    diags.extend(validate_pit_bridges(ir))
+    if ir.mounted_contracts or mounted_contracts or ir.logical_ports or logical_ports:
+        diags.extend(validate_pit_bridges_with_mounts(ir, mounted_contracts, logical_ports))
+    else:
+        diags.extend(validate_pit_bridges(ir))
     diags.extend(validate_link_participant_bindings(ir, profiles))
+    diags.extend(
+        verify_v1_conformance(
+            ir,
+            conformance_pack=conformance_pack,
+            mounted_contracts=mounted_contracts,
+            logical_ports=logical_ports,
+        )
+    )
 
     # DV-STR-DUP: reject duplicate entity names in CertifiedVaultIR
     for kind, names in (
@@ -430,6 +455,8 @@ def verify_v1_structure(
                 active_modeling_decisions=active_modeling_decisions,
                 modeling_preferences=modeling_preferences,
                 evolution_locks=evolution_locks,
+                conformance_pack=conformance_pack,
+                mounted_contracts=mounted_contracts,
             )
         )
 

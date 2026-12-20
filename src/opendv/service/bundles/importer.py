@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import os
+import dataclasses
 import shutil
 import uuid
 from collections.abc import Sequence
@@ -11,309 +11,60 @@ from typing import Any, Literal
 
 from pydantic import ValidationError
 
-from opendv.grounding.providers.fibo.loader import get_bundled_fibo_pack_sha256
-from opendv.grounding.providers.pack.loader import get_bundled_reference_pack_digests
 from opendv.models._security_guards import _is_reparse_or_symlink
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.grounding_ext import PinnedGlossaryRevision
-from opendv.models.project import (
-    BundleProjectSnapshot,
-    ImportReadinessReport,
-    TargetManifest,
-    validate_project_id,
-)
-from opendv.models.project_spi import ArtifactKind, SourceMutation, WaveRecord
-from opendv.models.sources import ConnectorConfigPayload, DocumentMap, SourceStatus
-from opendv.project._os.acl import atomic_write_bytes, replace_with_retry
+from opendv.models.project import BundleProjectSnapshot, ImportReadinessReport
+from opendv.models.project_spi import WaveRecord
 from opendv.project._os.locks import locked_file_access
 from opendv.project.core.service import ProjectService
 from opendv.project.core.waves import utc_now_iso
 from opendv.project.spi import RuntimeCoordinationStore
-from opendv.service.bundles._bundle_artifacts import (
-    build_artifact_write_ops,
-    rewrite_target_manifest_for_rename,
-    sha256_file,
+from opendv.service.bundles._bundle_artifacts import build_artifact_write_ops
+from opendv.service.bundles._bundle_stream_import import (
+    StreamedDecomposableSummary,
+    iter_decomposable_artifact_ops,
+    scan_decomposable_artifact_members,
 )
 from opendv.service.bundles._bundle_validate import (
     PrevalidatedBundle,
+    build_pass2_leaf_validator,
     parse_json,
     prevalidate_bundle_entries,
 )
+from opendv.service.bundles._importer_helpers import (
+    build_sources_and_readiness,
+    move_duckdb_target_post_commit,
+    rename_duckdb_in_staging,
+    resolve_renamed_project_id,
+    verify_imported_receipts,
+    write_staged_target_manifest,
+)
+from opendv.service.bundles._streaming_json_array import is_decomposable_artifact_group_member
+from opendv.service.bundles._streaming_jsonl import read_non_blob_json_entries
+from opendv.service.bundles._streaming_jsonl_verify import iter_verified_blob_rows
 from opendv.service.bundles.zip_guard import (
+    CHUNK_SIZE,
+    MAX_JSON_OBJECT_BYTES,
+    MAX_TOTAL_JSON_BYTES,
     build_stop_roots,
     open_verified_archive,
     reject_symlinks_on_path_and_ancestors,
     safe_extract_binary_entries,
-    safe_open_no_follow,
-    validate_containment,
 )
 from opendv.service.settings_svc import _validate_snapshot_governance
-from opendv.service.workflows._receipt_verification import (
-    verify_pack_digest,
-    verify_receipt_target_scope,
-)
-from opendv.sources.clustering import build_table_index_entries
 
 ConflictPolicy = Literal["fail", "rename", "replace"]
 
 
-def _resolve_renamed_project_id(base_id: str, existing: set[str]) -> str:
-    for idx in range(0, 1000):
-        suffix = "-copy" if idx == 0 else f"-copy-{idx}"
-        prefix = base_id[: 64 - len(suffix)].rstrip("-_") or "proj"
-        candidate = f"{prefix}{suffix}"
-        if candidate not in existing:
-            return validate_project_id(candidate)
-    raise OpenDVError(
-        f"Unable to allocate unique renamed project_id for '{base_id}'.",
-        error_code=ErrorCode.PROJECT_ID_CONFLICT,
-    )
-
-
-def _rename_duckdb_in_staging(
-    staging_dir: Path, orig_pid: str, resolved_pid: str, *, stop_roots: Sequence[Path] = (),
-) -> None:
-    if orig_pid == resolved_pid:
-        return
-    duck_dir = staging_dir / "targets" / "duckdb_local"
-    if not duck_dir.is_dir():
-        return
-    orig_db, new_db = duck_dir / f"{orig_pid}.duckdb", duck_dir / f"{resolved_pid}.duckdb"
-    if orig_db.is_file():
-        replace_with_retry(orig_db, new_db)
-    tm_path = duck_dir / "target_manifest.json"
-    if tm_path.is_file():
-        try:
-            tm = TargetManifest.model_validate_json(tm_path.read_text(encoding="utf-8"))
-        except ValidationError as exc:
-            raise OpenDVError(
-                f"Invalid target_manifest.json during bundle rename: {exc}",
-                error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION,
-            ) from exc
-        updated_tm = rewrite_target_manifest_for_rename(tm, orig_pid, resolved_pid)
-        atomic_write_bytes(
-            tm_path, (updated_tm.model_dump_json(indent=2) + "\n").encode("utf-8"),
-            stop_roots=stop_roots,
-        )
-
-
-def _local_binary_present(
-    source_root: Path, source_id: str, expected_sha256: str | None,
-) -> bool:
-    src_dir = source_root / "sources" / source_id
-    if not src_dir.is_dir():
-        return False
-    files = [p for p in src_dir.rglob("*") if p.is_file()]
-    if not files:
-        return False
-    return expected_sha256 is None or any(sha256_file(p) == expected_sha256 for p in files)
-
-
-def _write_staged_target_manifest(
-    staging_dir: Path, target_manifest: TargetManifest, proj_stops: Sequence[Path],
-) -> None:
-    tm_dest = staging_dir / "targets" / "duckdb_local" / "target_manifest.json"
-    reject_symlinks_on_path_and_ancestors(tm_dest.parent, stop_roots=proj_stops)
-    tm_dest.parent.mkdir(parents=True, exist_ok=True)
-    validate_containment(staging_dir, tm_dest)
-    fd = safe_open_no_follow(
-        tm_dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, stop_roots=proj_stops,
-    )
-    try:
-        tm_raw = os.fdopen(fd, "wb")
-    except Exception:
-        os.close(fd)
-        raise
-    with tm_raw as tm_f:
-        tm_f.write((target_manifest.model_dump_json(indent=2) + "\n").encode("utf-8"))
-        tm_f.flush()
-
-
-def _build_sources_and_readiness(
-    snapshot: BundleProjectSnapshot, prevalidated: PrevalidatedBundle,
-    prelock_staging: Path, secret_store: Any,
-) -> tuple[list[SourceMutation], list[str], list[str], dict[str, str | None]]:
-    sources_by_id = {s.source_id: s for s in prevalidated.sources}
-    missing_secret_refs: list[str] = []
-    missing_source_ids: list[str] = []
-    seen_missing_secrets: set[str] = set()
-    source_binary_sha_by_id: dict[str, str | None] = {}
-    mutations: list[SourceMutation] = []
-
-    for src in snapshot.sources:
-        authored_src = sources_by_id.get(src.source_id, src)
-        cfg = (
-            authored_src.connector_config or src.connector_config
-            or ConnectorConfigPayload(
-                adapter_id=src.kind, display_name=src.kind, uri_or_path=src.uri_or_filename,
-            )
-        )
-        src_missing_secrets: list[str] = []
-        for s_key in cfg.secret_refs:
-            resolved_secret = (
-                secret_store.get_secret(
-                    s_key, project_precedence=snapshot.settings_snapshot.secret_precedence
-                ) if secret_store is not None else None
-            )
-            if resolved_secret is None:
-                src_missing_secrets.append(s_key)
-                if s_key not in seen_missing_secrets:
-                    seen_missing_secrets.add(s_key)
-                    missing_secret_refs.append(s_key)
-
-        digest_meta = prevalidated.source_digests.get(src.source_id)
-        binary_sha = digest_meta.binary_sha256 if digest_meta else None
-        source_binary_sha_by_id[src.source_id] = binary_sha
-        approved_pages = (
-            list(digest_meta.approved_scan_pages)
-            if (digest_meta and digest_meta.approved_scan_pages)
-            else list(authored_src.approved_scan_pages)
-        )
-        requires_binary = src.kind != "databricks_uc" and (
-            binary_sha is not None or src.kind != "domain_note"
-        )
-        has_binary = (
-            _local_binary_present(prelock_staging, src.source_id, binary_sha)
-            if requires_binary else True
-        )
-
-        if src_missing_secrets:
-            status: SourceStatus = "NEEDS_LOCAL_SECRET_BINDING"
-            if requires_binary and not has_binary:
-                missing_source_ids.append(src.source_id)
-        elif requires_binary and not has_binary:
-            status = "METADATA_ONLY_BINARY_ABSENT"
-            missing_source_ids.append(src.source_id)
-        else:
-            status = "READY_OFFLINE"
-
-        prof = prevalidated.profiles_by_src.get(src.source_id)
-        dm = prevalidated.doc_maps_by_id.get(src.source_id)
-        t_idx = (
-            [
-                t.model_dump(mode="json")
-                for t in build_table_index_entries(
-                    prof.tables, src.source_id, containment_overlaps=prof.pk_containment_overlaps
-                )
-            ]
-            if prof is not None else []
-        )
-        mutations.append(
-            SourceMutation(
-                action="upsert", source_id=src.source_id, kind=src.kind,
-                uri_or_filename=src.uri_or_filename, binary_sha256=binary_sha,
-                connector_config=cfg.model_dump(mode="json"), status=status,
-                table_count=prof.table_count if prof is not None else src.table_count,
-                page_count=dm.page_count if dm is not None else (src.page_count or 0),
-                tables_index=t_idx, approved_scan_pages=approved_pages,
-                attached_at=src.attached_at,
-            )
-        )
-
-    return mutations, missing_secret_refs, missing_source_ids, source_binary_sha_by_id
-
-
-def _bundled_glossary_digests(prevalidated: PrevalidatedBundle) -> frozenset[str]:
-    """Collect active SHA-256 digests of bundled canonical `core.project_glossary` artifacts."""
-    digests: set[str] = set()
-    for env in prevalidated.artifact_envelopes:
-        if env.kind == ArtifactKind.PROJECT_GLOSSARY and env.payload is not None:
-            pin = PinnedGlossaryRevision.model_validate(env.payload)
-            if pin.active and pin.glossary_sha256.strip():
-                digests.add(pin.glossary_sha256.strip().lower())
-    return frozenset(digests)
-
-
-def _verify_imported_receipts(
-    prevalidated: PrevalidatedBundle,
-    missing_source_ids: list[str],
-    source_binary_sha_by_id: dict[str, str | None],
-) -> list[str]:
-    unverified_receipt_ids: list[str] = []
-    for mcp_rec in prevalidated.mcp_receipts:
-        unverified_receipt_ids.append(mcp_rec.receipt_id)
-
-    missing_set = set(missing_source_ids)
-    for ocr_rec in prevalidated.ocr_receipts:
-        dm = prevalidated.doc_maps_by_id.get(ocr_rec.doc_id)
-        page_match = dm is not None and any(
-            p.page_number == ocr_rec.page_number
-            and p.canonical_text_sha256 == ocr_rec.content_sha256
-            for p in dm.pages
-        )
-        bin_match = (
-            ocr_rec.source_binary_sha256 is None
-            or ocr_rec.source_binary_sha256 == source_binary_sha_by_id.get(ocr_rec.doc_id)
-        )
-        explicit_revs = prevalidated.explicit_dm_revs_by_doc.get(ocr_rec.doc_id)
-        dm_rev_match = (
-            ocr_rec.document_map_rev_id is None or not explicit_revs
-            or ocr_rec.document_map_rev_id in explicit_revs
-        )
-        if ocr_rec.doc_id in missing_set or not page_match or not bin_match or not dm_rev_match:
-            unverified_receipt_ids.append(ocr_rec.receipt_id)
-
-    if prevalidated.grounding_receipts:
-        bundled_sha = get_bundled_fibo_pack_sha256()
-        bundled_ref_digests = get_bundled_reference_pack_digests()
-        table_fp_map = {
-            t.table_id: prof.schema_fingerprint
-            for prof in prevalidated.profiles_by_src.values()
-            for t in prof.tables
-        }
-        glossary_digests = _bundled_glossary_digests(prevalidated)
-        doc_maps_by_id: dict[str, DocumentMap] = dict(prevalidated.doc_maps_by_id)
-        absent_doc_ids = set(missing_set)
-        for src in prevalidated.sources:
-            if (dm_src := prevalidated.doc_maps_by_id.get(src.source_id)) is not None:
-                doc_maps_by_id[src.source_id] = doc_maps_by_id[dm_src.doc_id] = dm_src
-                if src.source_id in missing_set:
-                    absent_doc_ids.add(dm_src.doc_id)
-        for g_rec in prevalidated.grounding_receipts:
-            digest_ok = verify_pack_digest(
-                g_rec,
-                expected_fibo_sha256=bundled_sha,
-                allowed_glossary_digests=glossary_digests,
-                allowed_reference_pack_digests=bundled_ref_digests,
-            )
-            scope_ok = verify_receipt_target_scope(
-                g_rec, None, table_fp_map=table_fp_map,
-                doc_maps_by_id=doc_maps_by_id, absent_doc_ids=absent_doc_ids,
-            )
-            if g_rec.knowledge_source_kind == "pinned_glossary" or not (digest_ok and scope_ok):
-                unverified_receipt_ids.append(g_rec.receipt_id)
-
-    return unverified_receipt_ids
-
-
-def _move_duckdb_target_post_commit(
-    prelock_staging: Path, runtime_store: RuntimeCoordinationStore,
-    resolved_pid: str, proj_stops: Sequence[Path],
-) -> None:
-    duck_staging = prelock_staging / "targets" / "duckdb_local"
-    if not duck_staging.is_dir():
-        return
-    rt_dir = runtime_store.runtime_project_dir(resolved_pid)
-    rt_home = getattr(runtime_store, "opendv_home", None)
-    rt_stops = build_stop_roots([Path(rt_home), *proj_stops]) if rt_home else proj_stops
-    reject_symlinks_on_path_and_ancestors(rt_dir, stop_roots=rt_stops)
-    rt_targets = rt_dir / "targets"
-    rt_targets.mkdir(parents=True, exist_ok=True)
-    rt_duck_dest = rt_targets / "duckdb_local"
-    if rt_duck_dest.exists() or _is_reparse_or_symlink(rt_duck_dest):
-        if _is_reparse_or_symlink(rt_duck_dest) or not rt_duck_dest.is_dir():
-            raise OpenDVError(
-                f"Runtime target path '{rt_duck_dest.name}' is a symlink or non-directory.",
-                error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION,
-            )
-        shutil.rmtree(rt_duck_dest)
-    replace_with_retry(duck_staging, rt_duck_dest)
-
-
 def import_project_bundle(
-    project_service: ProjectService, runtime_store: RuntimeCoordinationStore, bundle_path: Path,
-    *, secret_store: Any = None, projects_root: Path | None = None,
-    conflict: ConflictPolicy = "fail", trust_workspace: bool = False,
+    project_service: ProjectService,
+    runtime_store: RuntimeCoordinationStore,
+    bundle_path: Path,
+    *,
+    secret_store: Any = None,
+    projects_root: Path | None = None,
+    conflict: ConflictPolicy = "fail",
+    trust_workspace: bool = False,
     stop_roots: Sequence[Path] = (),
 ) -> ImportReadinessReport:
     """Verify and import an .opendv.zip archive atomically via ProjectService."""
@@ -325,9 +76,19 @@ def import_project_bundle(
     prelock_staging = effective_projects_root / f".staging-import-{uuid.uuid4().hex[:12]}"
 
     try:
-        # 1. Pre-lock open, validation, and binary/DuckDB staging
+        # 1. Single O_NOFOLLOW handle: Pass-1 verify, metadata validation, and binary staging
         with open_verified_archive(bundle_path, stop_roots=bundle_stops) as (verified, zf):
-            entries = verified.json_entries
+            decomposable_names = frozenset(
+                n for n in verified.json_entry_names if is_decomposable_artifact_group_member(n)
+            )
+            entries = read_non_blob_json_entries(
+                zf,
+                verified.json_entry_names,
+                max_entry_bytes=MAX_JSON_OBJECT_BYTES,
+                max_total_bytes=MAX_TOTAL_JSON_BYTES,
+                chunk_size=CHUNK_SIZE,
+                skip_names=decomposable_names,
+            )
             raw_snapshot = parse_json(entries.get("project.json"), None, "project.json")
             if raw_snapshot is None:
                 raise OpenDVError(
@@ -351,114 +112,242 @@ def import_project_bundle(
 
             _validate_snapshot_governance(snapshot.settings_snapshot)
 
-            prevalidated = prevalidate_bundle_entries(
-                entries, orig_pid, orig_pid, snapshot=snapshot
+            meta_entries = (
+                {
+                    k: v
+                    for k, v in entries.items()
+                    if k not in ("waves.json", "wave_pinned_revisions.json")
+                }
+                if decomposable_names
+                else entries
             )
+            prevalidated_init = prevalidate_bundle_entries(
+                meta_entries,
+                orig_pid,
+                orig_pid,
+                snapshot=snapshot,
+                verified_blob_kinds=verified.verified_blob_kinds,
+            )
+            prevalidated: PrevalidatedBundle | None = prevalidated_init
+            target_manifest = prevalidated_init.target_manifest
+            del prevalidated_init, meta_entries
 
             reject_symlinks_on_path_and_ancestors(
                 effective_projects_root, stop_roots=bundle_stops
             )
             effective_projects_root.mkdir(parents=True, exist_ok=True)
             proj_stops = build_stop_roots([effective_projects_root])
-            if verified.binary_entries or prevalidated.target_manifest is not None:
+            if verified.binary_entries or target_manifest is not None:
                 prelock_staging.mkdir(parents=True, exist_ok=True)
                 if verified.binary_entries:
                     safe_extract_binary_entries(
-                        bundle_path, verified.binary_entries, prelock_staging,
-                        stop_roots=proj_stops, zf=zf,
+                        bundle_path,
+                        verified.binary_entries,
+                        prelock_staging,
+                        stop_roots=proj_stops,
+                        zf=zf,
                     )
-                if prevalidated.target_manifest is not None:
-                    _write_staged_target_manifest(
-                        prelock_staging, prevalidated.target_manifest, proj_stops
+                if target_manifest is not None:
+                    write_staged_target_manifest(
+                        prelock_staging, target_manifest, proj_stops
                     )
 
-        reg_lock = project_service._locks_dir / "_registry.lock"
-        with locked_file_access(
-            reg_lock, owner_only=True, stop_roots=project_service._stop_roots
-        ):
-            existing_ids = {p.project_id for p in project_service.list_projects()}
-            if effective_projects_root.is_dir():
-                for item in effective_projects_root.iterdir():
+            reg_lock = project_service._locks_dir / "_registry.lock"
+            with locked_file_access(
+                reg_lock, owner_only=True, stop_roots=project_service._stop_roots
+            ):
+                existing_ids = {p.project_id for p in project_service.list_projects()}
+                if effective_projects_root.is_dir():
+                    for item in effective_projects_root.iterdir():
+                        if (
+                            not item.name.startswith(".")
+                            and not _is_reparse_or_symlink(item)
+                            and item.is_dir()
+                        ):
+                            existing_ids.add(item.name)
+
+                resolved_pid = orig_pid
+                resolved_conflict: Literal["none", "renamed", "replaced"] = "none"
+                if orig_pid in existing_ids:
+                    if conflict == "fail":
+                        raise OpenDVError(
+                            f"Project '{orig_pid}' already exists.",
+                            error_code=ErrorCode.PROJECT_ID_CONFLICT,
+                        )
+                    if conflict == "replace":
+                        resolved_conflict = "replaced"
+                    else:
+                        resolved_pid = resolve_renamed_project_id(orig_pid, existing_ids)
+                        resolved_conflict = "renamed"
+
+                with project_service.project_lock(resolved_pid):
+                    target_project_dir = effective_projects_root / resolved_pid
+                    reject_symlinks_on_path_and_ancestors(target_project_dir, stop_roots=proj_stops)
                     if (
-                        not item.name.startswith(".") and not _is_reparse_or_symlink(item)
-                        and item.is_dir()
-                    ):
-                        existing_ids.add(item.name)
+                        target_project_dir.exists() or _is_reparse_or_symlink(target_project_dir)
+                    ) and not target_project_dir.is_dir():
+                        raise OpenDVError(
+                            f"Target path '{target_project_dir.name}' exists as a non-directory.",
+                            error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION,
+                        )
 
-            resolved_pid = orig_pid
-            resolved_conflict: Literal["none", "renamed", "replaced"] = "none"
-            if orig_pid in existing_ids:
-                if conflict == "fail":
-                    raise OpenDVError(
-                        f"Project '{orig_pid}' already exists.",
-                        error_code=ErrorCode.PROJECT_ID_CONFLICT,
+                    stream_summary: StreamedDecomposableSummary | None = None
+                    if decomposable_names:
+                        stream_summary = scan_decomposable_artifact_members(
+                            zf,
+                            decomposable_names,
+                            orig_pid,
+                            resolved_pid,
+                            verified_blob_kinds=verified.verified_blob_kinds,
+                        )
+                        prevalidated = None
+                        base_pre = prevalidate_bundle_entries(
+                            entries,
+                            orig_pid,
+                            resolved_pid,
+                            snapshot=snapshot,
+                            verified_blob_kinds=verified.verified_blob_kinds,
+                            extra_rev_ids=frozenset(stream_summary.artifact_rev_ids),
+                            extra_rev_remap=stream_summary.rev_remap,
+                            extra_source_ids=frozenset(stream_summary.source_ids),
+                        )
+                        prevalidated = dataclasses.replace(
+                            base_pre,
+                            profiles_by_src={
+                                **stream_summary.profiles_by_src,
+                                **base_pre.profiles_by_src,
+                            },
+                            table_fp_map={
+                                **stream_summary.table_fp_map,
+                                **base_pre.table_fp_map,
+                            },
+                            active_src_by_table_sha={
+                                **stream_summary.active_src_by_table_sha,
+                                **base_pre.active_src_by_table_sha,
+                            },
+                            active_src_by_overlap_sha={
+                                **stream_summary.active_src_by_overlap_sha,
+                                **base_pre.active_src_by_overlap_sha,
+                            },
+                            source_profile_blob_shas=(
+                                base_pre.source_profile_blob_shas
+                                | stream_summary.source_profile_blob_shas
+                            ),
+                            catalog_blob_shas=(
+                                base_pre.catalog_blob_shas | stream_summary.catalog_blob_shas
+                            ),
+                            has_merkle_source_profiles=(
+                                base_pre.has_merkle_source_profiles
+                                or stream_summary.has_merkle_sp
+                            ),
+                        )
+                        if resolved_pid != orig_pid:
+                            rename_duckdb_in_staging(
+                                prelock_staging, orig_pid, resolved_pid, stop_roots=proj_stops
+                            )
+                    elif resolved_pid != orig_pid:
+                        # Drop the initial PrevalidatedBundle before revalidating under rename
+                        prevalidated = None
+                        prevalidated = prevalidate_bundle_entries(
+                            entries,
+                            orig_pid,
+                            resolved_pid,
+                            snapshot=snapshot,
+                            verified_blob_kinds=verified.verified_blob_kinds,
+                        )
+                        rename_duckdb_in_staging(
+                            prelock_staging, orig_pid, resolved_pid, stop_roots=proj_stops
+                        )
+
+                    # Free buffered non-blob JSON bytes strictly before Pass-2 SQLite ingestion
+                    entries.clear()
+                    assert prevalidated is not None
+                    s_muts, missing_secret_refs, missing_source_ids, src_sha_map = (
+                        build_sources_and_readiness(
+                            snapshot, prevalidated, prelock_staging, secret_store
+                        )
                     )
-                if conflict == "replace":
-                    resolved_conflict = "replaced"
-                else:
-                    resolved_pid = _resolve_renamed_project_id(orig_pid, existing_ids)
-                    resolved_conflict = "renamed"
-
-            with project_service.project_lock(resolved_pid):
-                target_project_dir = effective_projects_root / resolved_pid
-                reject_symlinks_on_path_and_ancestors(target_project_dir, stop_roots=proj_stops)
-                if (
-                    target_project_dir.exists() or _is_reparse_or_symlink(target_project_dir)
-                ) and not target_project_dir.is_dir():
-                    raise OpenDVError(
-                        f"Target path '{target_project_dir.name}' exists as a non-directory.",
-                        error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION,
+                    unverified_receipt_ids = verify_imported_receipts(
+                        prevalidated, missing_source_ids, src_sha_map
                     )
 
-                if resolved_pid != orig_pid:
-                    prevalidated = prevalidate_bundle_entries(
-                        entries, orig_pid, resolved_pid, snapshot=snapshot
+                    waves = list(prevalidated.waves)
+                    if not waves:
+                        now_iso = utc_now_iso()
+                        active_ir_rev = prevalidated.merkle_rev_remap.get(
+                            snapshot.active_vault_ir_rev_id or "", snapshot.active_vault_ir_rev_id
+                        )
+                        waves = [
+                            WaveRecord(
+                                wave_id="wave-1",
+                                wave_number=1,
+                                status="OPEN",
+                                ontology_rev_id=snapshot.active_ontology_rev_id,
+                                active_vault_ir_rev_id=active_ir_rev,
+                                created_at=now_iso,
+                                updated_at=now_iso,
+                            )
+                        ]
+                    open_wave = next((w for w in waves if w.status == "OPEN"), None)
+                    latest_sealed = max(
+                        (w for w in waves if w.status == "SEALED"),
+                        key=lambda w: w.wave_number,
+                        default=None,
                     )
-                    _rename_duckdb_in_staging(
-                        prelock_staging, orig_pid, resolved_pid, stop_roots=proj_stops
+                    default_wave_id = (
+                        open_wave.wave_id
+                        if open_wave is not None
+                        else (latest_sealed.wave_id if latest_sealed is not None else "wave-1")
+                    )
+                    artifact_ops = build_artifact_write_ops(
+                        artifact_envelopes=prevalidated.artifact_envelopes,
+                        prelock_staging=prelock_staging,
+                        default_wave_id=default_wave_id,
+                    )
+                    on_leaf, finalize_tables_idx = build_pass2_leaf_validator(prevalidated)
+                    has_merkle_sp = prevalidated.has_merkle_source_profiles
+                    wave_pins = prevalidated.wave_pins
+                    blob_stream = (
+                        iter_verified_blob_rows(
+                            zf,
+                            verified.blob_entry_names,
+                            verified.verified_blob_kinds,
+                            chunk_size=CHUNK_SIZE,
+                            on_leaf=on_leaf,
+                        )
+                        if verified.blob_entry_names
+                        else None
+                    )
+                    artifact_stream = (
+                        iter_decomposable_artifact_ops(
+                            zf,
+                            stream_summary,
+                            orig_pid,
+                            resolved_pid,
+                            prelock_staging=prelock_staging,
+                            default_wave_id=default_wave_id,
+                        )
+                        if stream_summary is not None and stream_summary.file_flags
+                        else None
+                    )
+                    project_service.replace_project(
+                        resolved_pid,
+                        snapshot.domain_namespace,
+                        snapshot.settings_snapshot,
+                        waves=waves,
+                        pins=wave_pins,
+                        sources=s_muts,
+                        artifacts=artifact_ops,
+                        allow_new=(resolved_conflict != "replaced"),
+                        entity_blobs=blob_stream,
+                        artifact_stream=artifact_stream,
+                        on_source_tables_index=finalize_tables_idx if has_merkle_sp else None,
                     )
 
-                s_muts, missing_secret_refs, missing_source_ids, src_sha_map = (
-                    _build_sources_and_readiness(
-                        snapshot, prevalidated, prelock_staging, secret_store
+                    # 3. Strictly post-commit: move --full-demo DuckDB target into .runtime/
+                    move_duckdb_target_post_commit(
+                        prelock_staging, runtime_store, resolved_pid, proj_stops
                     )
-                )
-                unverified_receipt_ids = _verify_imported_receipts(
-                    prevalidated, missing_source_ids, src_sha_map
-                )
-
-                waves = list(prevalidated.waves)
-                if not waves:
-                    now_iso = utc_now_iso()
-                    waves = [WaveRecord(
-                        wave_id="wave-1", wave_number=1, status="OPEN",
-                        ontology_rev_id=snapshot.active_ontology_rev_id,
-                        active_vault_ir_rev_id=snapshot.active_vault_ir_rev_id,
-                        created_at=now_iso, updated_at=now_iso,
-                    )]
-                open_wave = next((w for w in waves if w.status == "OPEN"), None)
-                latest_sealed = max(
-                    (w for w in waves if w.status == "SEALED"),
-                    key=lambda w: w.wave_number, default=None,
-                )
-                default_wave_id = (
-                    open_wave.wave_id if open_wave is not None
-                    else (latest_sealed.wave_id if latest_sealed is not None else "wave-1")
-                )
-                artifact_ops = build_artifact_write_ops(
-                    artifact_envelopes=prevalidated.artifact_envelopes,
-                    prelock_staging=prelock_staging, default_wave_id=default_wave_id,
-                )
-                project_service.replace_project(
-                    resolved_pid, snapshot.domain_namespace, snapshot.settings_snapshot,
-                    waves=waves, pins=prevalidated.wave_pins, sources=s_muts,
-                    artifacts=artifact_ops, allow_new=(resolved_conflict != "replaced"),
-                )
-
-                # 3. Strictly post-commit: move --full-demo DuckDB target into .runtime/
-                _move_duckdb_target_post_commit(
-                    prelock_staging, runtime_store, resolved_pid, proj_stops
-                )
     finally:
         shutil.rmtree(prelock_staging, ignore_errors=True)
 
@@ -471,9 +360,12 @@ def import_project_bundle(
         readiness_flags.append("METADATA_ONLY_BINARY_ABSENT")
 
     return ImportReadinessReport(
-        project_id=resolved_pid, resolved_conflict=resolved_conflict,
-        readiness_flags=readiness_flags, missing_secret_refs=missing_secret_refs,
-        missing_source_ids=missing_source_ids, unverified_receipt_ids=unverified_receipt_ids,
+        project_id=resolved_pid,
+        resolved_conflict=resolved_conflict,
+        readiness_flags=readiness_flags,
+        missing_secret_refs=missing_secret_refs,
+        missing_source_ids=missing_source_ids,
+        unverified_receipt_ids=unverified_receipt_ids,
         audit_claim_notice=(
             "Imported audit logs and external/OCR receipts are producer-asserted claims "
             "protected only by unkeyed bundle SHA-256; verify source digests out-of-band."

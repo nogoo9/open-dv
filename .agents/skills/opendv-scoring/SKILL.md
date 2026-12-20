@@ -92,7 +92,7 @@ uv run opendv --json score brief --ir path/to/vault_ir.json --profile profiles.j
 ---
 
 ## Step 5: Input Coverage, Blocker Caps & Waivers
-- **Input Coverage:** Weights sum to `1.00`: profiles (`0.30`) + ontology (`0.30`) + symbolic_v1_v5_v6b (`0.25`) + v6_prover (`0.10`) + v8_horizon (`0.05`).
+- **Input Coverage:** Weights sum to `1.00`: profiles (`0.30`) + ontology (`0.30`) + `symbolic_verifier` (`0.25`) + v6_prover (`0.10`) + v8_horizon (`0.05`).
 - **Grades & Prohibited Caps:** `A >= 90`, `B >= 80`, `C >= 70`, `D >= 60`, `F < 60`. Scores return `PROVISIONAL_*` when coverage ratio is `0.50..0.79` (`>= 90` caps to `PROVISIONAL_B`) and `INCOMPLETE` when `< 0.50`. Unwaived `BLOCKER` diagnostics cap `overall_score <= 74.0` (`grade <= "C"`).
 - **Governance:** `WAIVED` and `ACCEPTED` entries charge `0.0` points while preserving `raw_score_before_waivers`.
 
@@ -103,6 +103,14 @@ uv run opendv --json score brief --ir path/to/vault_ir.json --profile profiles.j
 - **Stateless MCP (`--profile analysis --allow-root <dir>`):** Exposes `score_evaluate` and `simulate_patch_plan` (strictly standalone IR/plan evaluation; rejects `--project`).
 - **Managed MCP (`--profile project --project <id>` / `--profile all --project <id>`):** Exposes `vault_score` and `vault_simulate` (`read_only`), plus `vault_brief` (`agent_stage` / `steward_full`).
 - MCP defaults: `limit=25`, `max 100`, `65,536`-byte payload cap.
+
+---
+
+## How to Present Results to the User
+
+- **Verdict first, plain English default:** Lead with the overall grade and score (e.g., `Ready — Grade A (94/100)`), flagging `PROVISIONAL_*` or `INCOMPLETE` coverage in plain English.
+- **Cap tables & highlight biggest lifts:** Show the 6 pillars with short bar/score labels and the top 5–8 simulated patch wins (`+N more`) instead of raw JSON.
+- **Close with Next Steps:** End with 1–3 numbered options (marking one **(Recommended)**), such as applying the top patch or running `opendv-copilot` for a guided walkthrough.
 
 ---
 

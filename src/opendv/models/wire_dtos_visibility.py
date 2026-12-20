@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
+from opendv.models.conformance import MountEmissionMode, ProofScopeEnum
 from opendv.models.diagnostics import (
     DocumentCitationRef,
     ExternalMcpEvidenceRef,
@@ -140,6 +141,9 @@ class ColumnAccountabilityResp(StrictModel):
     needs_confirmation_count: int = Field(default=0, ge=0)
     suggested_exclusion_count: int = Field(ge=0)
     unmapped_count: int = Field(ge=0)
+    page: PageMeta = Field(
+        default_factory=lambda: PageMeta(total=0, limit=50, offset=0, has_more=False)
+    )
     entries: list[ColumnAccountabilityEntry] = Field(default_factory=list)
 
 
@@ -150,6 +154,11 @@ class OntologyAccountabilityPreviewReq(StrictModel):
     operations: list[OntologyDelta] | None = None
     yaml_text: str | None = None
     confirmed_exclusions: list[ColumnExclusionSpec] = Field(default_factory=list)
+    table_id: str | None = None
+    status: str | None = None
+    search: str | None = None
+    limit: int | None = Field(default=None, ge=1, le=200)
+    offset: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def _validate_at_most_one_draft(self) -> OntologyAccountabilityPreviewReq:
@@ -284,43 +293,6 @@ class EntityColumnSpec(StrictModel):
     source_cols: list[str] = Field(default_factory=list)
 
 
-class VaultEntitySummary(StrictModel):
-    """Summary row for a Z0-Z4 Data Vault entity."""
-
-    entity_name: str
-    zone: VaultZoneId
-    dv_role: DvEntityRole
-    parent_or_hub: str | None = None
-    col_count: int = Field(ge=0)
-    is_pii: bool
-    is_planned_concept: bool = False
-    wave_tag: str | None = None
-    plain_summary: str
-
-
-class VaultEntitiesPageResp(StrictModel):
-    """Paginated Data Vault entity catalog response."""
-
-    freshness: FreshnessEnvelope
-    page: PageMeta
-    items: list[VaultEntitySummary]
-
-
-class VaultEntityDetailResp(StrictModel):
-    """Entity-scoped Vault detail including plain-English rationale, DDL, DML, and IR."""
-
-    freshness: FreshnessEnvelope
-    summary: VaultEntitySummary
-    why_plain_english: str
-    query_hint_sql: str
-    columns: list[EntityColumnSpec]
-    neighbor_entities: list[str]
-    dialect: DbtSqlDialect
-    scoped_ddl: str
-    scoped_dml: str
-    scoped_ir_json: dict[str, Any]
-
-
 class LineageNodeSpec(StrictModel):
     """Node in the <=60-node 3-hop Source -> Concept -> DV Entity lineage graph."""
 
@@ -352,6 +324,49 @@ class LineageRowSpec(StrictModel):
     dv_zone: VaultZoneId | None = None
     dv_col: str | None = None
     match_confidence: MatchConfidence
+
+
+class VaultEntitySummary(StrictModel):
+    """Summary row for a Z0-Z4 Data Vault entity."""
+
+    entity_name: str
+    zone: VaultZoneId
+    dv_role: DvEntityRole
+    parent_or_hub: str | None = None
+    col_count: int = Field(ge=0)
+    deg_in: int = Field(default=0, ge=0)
+    is_pii: bool
+    is_planned_concept: bool = False
+    wave_tag: str | None = None
+    plain_summary: str
+    mount_role: MountEmissionMode | None = None
+    upstream_project_id: str | None = None
+    upstream_wave_number: int | None = Field(default=None, ge=1)
+
+
+class VaultEntitiesPageResp(StrictModel):
+    """Paginated Data Vault entity catalog response."""
+
+    freshness: FreshnessEnvelope
+    page: PageMeta
+    items: list[VaultEntitySummary]
+    default_lod_center: str | None = None
+    lod_edges: list[LineageEdgeSpec] = Field(default_factory=list)
+
+
+class VaultEntityDetailResp(StrictModel):
+    """Entity-scoped Vault detail including plain-English rationale, DDL, DML, and IR."""
+
+    freshness: FreshnessEnvelope
+    summary: VaultEntitySummary
+    why_plain_english: str
+    query_hint_sql: str
+    columns: list[EntityColumnSpec]
+    neighbor_entities: list[str]
+    dialect: DbtSqlDialect
+    scoped_ddl: str
+    scoped_dml: str
+    scoped_ir_json: dict[str, Any]
 
 
 class VaultLineageResp(StrictModel):
@@ -393,6 +408,11 @@ class VaultScorecardResp(StrictModel):
     page: PageMeta
     checks: list[ScorecardCheckRow]
     summary_counts: dict[str, int]
+    proof_scope: ProofScopeEnum = "FULL_LOCAL"
+    proved_cq_count: int = Field(default=0, ge=0)
+    carried_forward_cq_count: int = Field(default=0, ge=0)
+    deferred_estate_cq_count: int = Field(default=0, ge=0)
+    cq_coverage_counts: dict[str, int] = Field(default_factory=dict)
 
 
 class SampleProofReq(StrictModel):
@@ -469,6 +489,7 @@ __all__ = [
     "OntologyGlossaryResp",
     "OntologyGroundingSource",
     "PageMeta",
+    "ProofScopeEnum",
     "SampleProofReq",
     "SampleProofResp",
     "SampleProofTableTrace",

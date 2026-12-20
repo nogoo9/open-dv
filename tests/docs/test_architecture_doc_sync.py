@@ -9,6 +9,12 @@ from pathlib import Path
 
 import opendv
 from opendv.agents.ports import MODEL_TIER_DEFAULTS
+from opendv.cli.mcp_stdio import (
+    ANALYSIS_MCP_TOOL_NAMES,
+    MCP_TOOL_NAMES,
+    PARSING_MCP_TOOL_NAMES,
+    STATE_MCP_TOOL_NAMES,
+)
 from opendv.models.errors import ErrorCode
 from opendv.models.project_spi import ArtifactKind
 from opendv.project.stores._sqlite_ddl import RUNTIME_DDL, RUNTIME_USER_VERSION
@@ -101,3 +107,29 @@ def test_architecture_doc_relative_markdown_links_resolve() -> None:
     assert not broken, "Broken relative Markdown links in docs/ARCHITECTURE.md:\n" + "\n".join(
         broken
     )
+
+
+def test_architecture_and_readme_mcp_and_surface_counts_parity() -> None:
+    """Verify exact live parity for CLI, MCP (30 project / 53 unique), ErrorCodes, ArtifactKinds, targets."""
+    cli_spec = json.loads((REPO_ROOT / "schemas" / "v2" / "cli-spec.json").read_text("utf-8"))
+    unique_mcp = (
+        set(MCP_TOOL_NAMES)
+        | set(ANALYSIS_MCP_TOOL_NAMES)
+        | set(STATE_MCP_TOOL_NAMES)
+        | set(PARSING_MCP_TOOL_NAMES)
+    )
+    assert len(cli_spec["subcommands"]) == 119
+    assert len({cmd["path"][0] for cmd in cli_spec["subcommands"]}) == 17
+    assert len(MCP_TOOL_NAMES) == 30
+    assert len(unique_mcp) == 53
+    assert len(ErrorCode) == 36
+    assert len(ArtifactKind) == 25
+    assert len(SQL_TARGET_IDS) + len(_FORMAT_TARGETS) == 11
+
+    arch_text = ARCHITECTURE_DOC.read_text(encoding="utf-8")
+    agents_text = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert "53-tool stdio MCP" in arch_text or "`53` unique tools" in arch_text
+    assert "`53` tools" in agents_text and "`119` subcommands across `17` entries" in agents_text
+    assert "`53` unique tools" in readme_text and "`30` project" in readme_text
+    assert "`119` leaf CLI subcommands across `17` top-level entries" in readme_text

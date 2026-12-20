@@ -6,15 +6,16 @@ import json
 import shutil
 import sqlite3
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 
 from opendv.models._security_guards import _is_reparse_or_symlink
 from opendv.models.errors import ErrorCode, OpenDVError
-from opendv.models.project import ProjectSettingsSnapshot
+from opendv.models.project import ProjectSettingsSnapshot, ProjectSummary
 from opendv.models.project_spi import (
     ARTIFACT_KIND_POLICIES,
     ArtifactKind,
@@ -36,6 +37,7 @@ from opendv.project.stores._sqlite_ddl import (
     run_ro_query,
     utc_now_iso,
 )
+from opendv.project.stores._sqlite_merkle_blobs import insert_entity_blobs_stream
 from opendv.project.stores._sqlite_mutations import (
     apply_source_mutations,
     apply_wave_pins,
@@ -294,6 +296,9 @@ def populate_staged_project(
     artifacts: Sequence[ArtifactWriteOp],
     new_epoch: int,
     now_iso: str,
+    entity_blobs: Iterable[tuple[str, str, str, bytes]] | None = None,
+    artifact_stream: Iterable[ArtifactWriteOp] | None = None,
+    on_source_tables_index: Callable[[], Mapping[str, Sequence[dict[str, Any]]]] | None = None,
 ) -> None:
     """Populate a freshly created staging SQLite DB and binary attachments."""
     open_waves = [w for w in waves if w.status == "OPEN"]
@@ -372,12 +377,40 @@ def populate_staged_project(
             ),
         )
     apply_source_mutations(conn, sources, now_iso)
+    if entity_blobs is not None:
+        insert_entity_blobs_stream(conn, entity_blobs)
+    if on_source_tables_index is not None:
+        for src_id, entries in on_source_tables_index().items():
+            conn.execute(
+                "UPDATE sources SET tables_index_json = ? WHERE source_id = ?",
+                (json.dumps(list(entries)), src_id),
+            )
     for op in artifacts:
         policy = ARTIFACT_KIND_POLICIES[op.kind]
         att_ref: str | None = None
         if policy.is_binary:
             att_ref, _ = write_attachment_for_op(staging_dir, op, staging_roots)
         insert_artifact_row(conn, op, attachment_ref=att_ref, now_iso=now_iso)
+    if artifact_stream is not None:
+        for op in artifact_stream:
+            policy = ARTIFACT_KIND_POLICIES[op.kind]
+            att_ref = None
+            if policy.is_binary:
+                att_ref, _ = write_attachment_for_op(staging_dir, op, staging_roots)
+            insert_artifact_row(conn, op, attachment_ref=att_ref, now_iso=now_iso)
+            if op.kind == ArtifactKind.ONTOLOGY:
+                active_ont = op.revision_id
+            elif op.kind == ArtifactKind.VAULT_IR:
+                active_ir = op.revision_id
+            elif op.kind == ArtifactKind.SOURCE_PROFILE:
+                source_heads.setdefault(op.key, [None, None])[0] = op.revision_id
+            elif op.kind == ArtifactKind.DOCUMENT_MAP:
+                source_heads.setdefault(op.key, [None, None])[1] = op.revision_id
+        conn.execute(
+            "UPDATE projects SET active_ontology_rev_id = ?, active_vault_ir_rev_id = ? "
+            "WHERE project_id = ?",
+            (active_ont, active_ir, project_id),
+        )
     for src_id, (prof_rev, doc_rev) in source_heads.items():
         conn.execute(
             "UPDATE sources SET active_profile_rev_id = ?, active_doc_map_rev_id = ? "
@@ -385,3 +418,65 @@ def populate_staged_project(
             (prof_rev, doc_rev, src_id),
         )
     apply_wave_pins(conn, pins)
+
+
+def read_project_summary_row(conn: sqlite3.Connection) -> ProjectSummary | None:
+    """Read a single non-tombstoned ProjectSummary row from an open project DB."""
+    row = conn.execute(
+        "SELECT project_id, domain_namespace, open_wave_id, latest_sealed_wave_id, "
+        "active_ontology_rev_id, active_vault_ir_rev_id, deleting_at, updated_at "
+        "FROM projects LIMIT 1"
+    ).fetchone()
+    if row is None or row["deleting_at"] is not None:
+        return None
+    return ProjectSummary(
+        project_id=str(row["project_id"]),
+        domain_namespace=str(row["domain_namespace"]),
+        active_ontology_rev_id=(
+            str(row["active_ontology_rev_id"])
+            if row["active_ontology_rev_id"] is not None
+            else None
+        ),
+        open_wave_id=str(row["open_wave_id"]) if row["open_wave_id"] is not None else None,
+        latest_sealed_wave_id=(
+            str(row["latest_sealed_wave_id"])
+            if row["latest_sealed_wave_id"] is not None
+            else None
+        ),
+        active_vault_ir_rev_id=(
+            str(row["active_vault_ir_rev_id"])
+            if row["active_vault_ir_rev_id"] is not None
+            else None
+        ),
+        updated_at=str(row["updated_at"]),
+    )
+
+
+def list_projects_in_root(
+    projects_root: Path, locks_dir: Path, stop_roots: Sequence[Path]
+) -> list[ProjectSummary]:
+    """Scan projects_root for readable non-tombstoned projects ordered by updated_at DESC."""
+    if not projects_root.is_dir() or _is_reparse_or_symlink(projects_root):
+        return []
+    summaries: list[ProjectSummary] = []
+    for entry in projects_root.iterdir():
+        if entry.name.startswith(".") or _is_reparse_or_symlink(entry) or not entry.is_dir():
+            continue
+        db_path = entry / "project.sqlite"
+        if not db_path.is_file() or _is_reparse_or_symlink(db_path):
+            continue
+        try:
+            summary = run_ro_query(
+                db_path,
+                read_project_summary_row,
+                stop_roots=stop_roots,
+                recovery_lock_path=locks_dir / f"{entry.name}.lock",
+                project_id=entry.name,
+            )
+        except (sqlite3.Error, OpenDVError, ValidationError, OSError, ValueError):
+            continue
+        if summary is not None:
+            summaries.append(summary)
+    summaries.sort(key=lambda item: item.project_id)
+    summaries.sort(key=lambda item: item.updated_at, reverse=True)
+    return summaries

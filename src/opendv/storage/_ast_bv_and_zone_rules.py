@@ -156,10 +156,17 @@ def check_zone_bypass_io(
             matched_bronze_name = (
                 src_obj.startswith("bronze_") or src in ir_bronze or src_obj in ir_bronze
             )
+            is_ref_lookup_for_sal = (
+                target_name.startswith("sal_")
+                and src_db == "bronze"
+                and src_obj.startswith("ref_")
+                and not matched_bronze_name
+            )
             is_z0_src = (
                 src_db not in ("staging", *_NON_Z0_Z1_SCHEMAS) and matched_bronze_name
             ) or (
                 src_db == "bronze"
+                and not is_ref_lookup_for_sal
                 and (is_z3 or is_z4 or matched_bronze_name or not has_staging_src)
             )
             if is_z0_src:

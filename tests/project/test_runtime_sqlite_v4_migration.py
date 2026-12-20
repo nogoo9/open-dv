@@ -1,4 +1,4 @@
-"""Tests for runtime.sqlite v1/v2/v3 -> v4 migration, pruning guard, and rollback safety."""
+"""Tests for runtime.sqlite v1/v2/v3 -> v6 migration, pruning guard, and rollback safety."""
 
 from __future__ import annotations
 
@@ -136,7 +136,7 @@ def _seed_v1_to_v3_runtime_db(db_path: Path, *, version: int) -> None:
 def test_runtime_sqlite_upgrades_v1_v2_v3_to_v4_atomically(
     tmp_path: Path, start_version: int
 ) -> None:
-    """Existing v1/v2/v3 runtime DBs upgrade atomically to v4 preserving rows and index."""
+    """Existing v1/v2/v3 runtime DBs upgrade atomically to v6 preserving rows and index."""
     store = SqliteRuntimeStore(tmp_path / f"v{start_version}")
     _seed_v1_to_v3_runtime_db(store.db_path, version=start_version)
 
@@ -176,7 +176,7 @@ def test_runtime_sqlite_upgrades_v1_v2_v3_to_v4_atomically(
         assert (
             int(conn_v4.execute("PRAGMA user_version").fetchone()[0])
             == RUNTIME_USER_VERSION
-            == 5
+            == 6
         )
         idx = conn_v4.execute(
             "SELECT name FROM sqlite_master WHERE type='index' AND name='idx_run_state_proj_kind'"

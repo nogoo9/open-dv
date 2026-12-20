@@ -23,6 +23,10 @@ from opendv.storage.dialects import (
     get_dialect_profile,
     lower_logical_type,
 )
+from opendv.storage.sql_compiler._federation_compiler import (
+    build_logical_port_view_ddl,
+    resolve_federation_context,
+)
 from opendv.storage.sql_compiler.ddl_builders import (
     build_bronze_table_ddl,
     build_hub_ddl,
@@ -142,6 +146,7 @@ class WaveMigrator:
         *,
         locks: EvolutionLockSpec | None = None,
         aliases: Mapping[str, str] | None = None,
+        core_schema_override: str | None = None,
     ) -> list[str]:
         """Return ordered DDL statements migrating prior_ir -> current_ir."""
         profile = get_dialect_profile(target_or_dialect)
@@ -158,9 +163,18 @@ class WaveMigrator:
         )
 
         if prior_ir is None:
-            return compile_full_ddl(current_ir, profile, resolved_aliases, hd_col_map)
+            return compile_full_ddl(
+                current_ir, profile, resolved_aliases, hd_col_map,
+                locks=locks, core_schema_override=core_schema_override,
+            )
 
         planned_hubs, excluded_links, excluded_sats = planned_exclusion_sets(current_ir)
+        fed = (
+            resolve_federation_context(current_ir, core_schema_override=core_schema_override)
+            if (current_ir.mounted_contracts or current_ir.logical_ports)
+            else None
+        )
+        non_owner_hubs = fed.non_owner_hubs if fed is not None else frozenset()
         stmts: list[str] = list(build_schema_ddl(profile))
 
         prior_bronze = {b.table_name: b for b in prior_ir.bronze_tables}
@@ -191,7 +205,7 @@ class WaveMigrator:
 
         # 2. Z2/Z3 Hubs, Links, Satellites (new entities + EVO-04 widenings)
         for h in current_ir.hubs:
-            if h.hub_name in planned_hubs:
+            if h.hub_name in planned_hubs or h.hub_name in non_owner_hubs:
                 continue
             if h.hub_name not in prior_hubs:
                 stmts.append(build_hub_ddl(h, profile, resolved_aliases))
@@ -283,14 +297,27 @@ class WaveMigrator:
             ):
                 stmts.extend(build_pit_bridge_ddl(pb, current_ir, profile, resolved_aliases))
 
-        # 5. Z3/Z4 Information Mart & ESAT Interval Views
+        # 5. Z3/Z4 Logical Port, Information Mart & ESAT Interval Views
+        if fed is not None:
+            for lp in fed.ports:
+                stmts.extend(
+                    build_logical_port_view_ddl(
+                        lp, current_ir, profile, resolved_aliases,
+                        locks=locks, core_schema_override=core_schema_override,
+                    )
+                )
         for mart in current_ir.information_marts:
             if (
                 mart.root_entity not in planned_hubs
                 and mart.root_entity not in excluded_sats
                 and mart.root_entity not in excluded_links
             ):
-                stmts.extend(build_mart_view_ddl(mart, current_ir, profile, resolved_aliases))
+                stmts.extend(
+                    build_mart_view_ddl(
+                        mart, current_ir, profile, resolved_aliases,
+                        core_schema_override=core_schema_override,
+                    )
+                )
 
         return stmts
 

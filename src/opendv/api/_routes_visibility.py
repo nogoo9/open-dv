@@ -50,8 +50,23 @@ def get_ontology_accountability(
     request: Request,
     project_id: str,
     wave_id: str | None = Query(default=None),
+    table_id: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    search: str | None = Query(default=None),
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    max_inline_bytes: Annotated[int, Query(ge=1024, le=16_777_204)] = 262_144,
 ) -> ColumnAccountabilityResp:
-    return get_service(request).get_ontology_accountability(project_id, wave_id=wave_id)
+    return get_service(request).get_ontology_accountability(
+        project_id,
+        wave_id=wave_id,
+        table_id=table_id,
+        status=status,
+        search=search,
+        limit=limit,
+        offset=offset,
+        max_inline_bytes=max_inline_bytes,
+    )
 
 
 @router.post(
@@ -63,9 +78,23 @@ def preview_ontology_accountability(
     project_id: str,
     body: OntologyAccountabilityPreviewReq,
     wave_id: str | None = Query(default=None),
+    table_id: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    search: str | None = Query(default=None),
+    limit: Annotated[int | None, Query(ge=1, le=200)] = None,
+    offset: Annotated[int | None, Query(ge=0)] = None,
+    max_inline_bytes: Annotated[int, Query(ge=1024, le=16_777_204)] = 262_144,
 ) -> ColumnAccountabilityResp:
     return get_service(request).preview_ontology_accountability(
-        project_id, body, wave_id=wave_id
+        project_id,
+        body,
+        wave_id=wave_id,
+        table_id=table_id,
+        status=status,
+        search=search,
+        limit=limit,
+        offset=offset,
+        max_inline_bytes=max_inline_bytes,
     )
 
 
@@ -123,6 +152,8 @@ def list_vault_entities(
     cluster: str | None = Query(default=None),
     q: str | None = Query(default=None),
     wave_only: bool = Query(default=False),
+    lod_center: str | None = Query(default=None),
+    lod_hops: Annotated[int, Query(ge=1, le=3)] = 1,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> VaultEntitiesPageResp:
@@ -134,6 +165,8 @@ def list_vault_entities(
         cluster=cluster,
         q=q,
         wave_only=wave_only,
+        lod_center=lod_center,
+        lod_hops=lod_hops,
         limit=limit,
         offset=offset,
     )

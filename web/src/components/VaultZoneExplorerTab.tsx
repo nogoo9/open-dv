@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, parseProblemDetails } from "../api/client";
 import type {
 	DbtSqlDialect,
+	MountedContractSummaryResp,
 	ProblemDetails,
 	VaultEntitiesPageResp,
 	VaultEntityDetailResp,
 	VaultLineageResp,
 } from "../api/openapi";
-import { DIALECTS } from "../pages/step7Helpers";
 import { useProjectStore } from "../store/projectStore";
 import {
 	type BipartiteCanvasEdge,
@@ -15,7 +15,17 @@ import {
 	BipartiteGraphCanvas,
 	type BipartiteNodeKind,
 } from "./BipartiteGraphCanvas";
+import {
+	buildLodNeighborhoodFromEntities,
+	LOD_ENTITY_THRESHOLD,
+	pickDefaultLodHub,
+} from "./lodGraphBuilders";
+import {
+	MountedContractBadge,
+	UpstreamWaveBanner,
+} from "./MountedContractBadge";
 import { TermHint } from "./TermHint";
+import { VaultEntityDetailPanel } from "./VaultEntityDetailPanel";
 
 export interface VaultZoneExplorerTabProps {
 	projectId: string;
@@ -25,7 +35,6 @@ export interface VaultZoneExplorerTabProps {
 }
 
 type ZoneFilter = "" | "Z0" | "Z1" | "Z2" | "Z3" | "Z4";
-type DetailTab = "overview" | "columns" | "sql" | "ir";
 
 function toNodeKind(layer: string, dvRole?: string | null): BipartiteNodeKind {
 	if (
@@ -58,6 +67,15 @@ export function VaultZoneExplorerTab({
 }: VaultZoneExplorerTabProps) {
 	const refreshTick = useProjectStore((s) => s.visibilityRefreshTick);
 	const setLatestFreshness = useProjectStore((s) => s.setLatestFreshness);
+	const mountedContracts = useProjectStore((s) => s.mountedContracts);
+	const refreshMountedContracts = useProjectStore(
+		(s) => s.refreshMountedContracts,
+	);
+	const upgradeMountedContractAction = useProjectStore(
+		(s) => s.upgradeMountedContractAction,
+	);
+	const bumpVisibilityRefresh = useProjectStore((s) => s.bumpVisibilityRefresh);
+	const [mountBusy, setMountBusy] = useState(false);
 
 	const [zone, setZone] = useState<ZoneFilter>("");
 	const [waveOnly, setWaveOnly] = useState(false);
@@ -66,16 +84,39 @@ export function VaultZoneExplorerTab({
 	const [offset, setOffset] = useState(0);
 	const [viewMode, setViewMode] = useState<"table" | "graph">("table");
 	const [dialect, setDialect] = useState<DbtSqlDialect>("duckdb");
-	const [detailTab, setDetailTab] = useState<DetailTab>("overview");
 
 	const [pageData, setPageData] = useState<VaultEntitiesPageResp | null>(null);
+	const [lodData, setLodData] = useState<VaultEntitiesPageResp | null>(null);
+	const [lodCenter, setLodCenter] = useState<string | null>(null);
+	const [lodHops, setLodHops] = useState<1 | 2>(1);
 	const [lineage, setLineage] = useState<VaultLineageResp | null>(null);
 	const [detail, setDetail] = useState<VaultEntityDetailResp | null>(null);
 	const [problem, setProblem] = useState<ProblemDetails | null>(null);
 	const selectedEntityRef = useRef(selectedEntity);
 	selectedEntityRef.current = selectedEntity;
+	const initialPropEntityRef = useRef<string | null>(selectedEntity);
+	const autoSelectedEntityRef = useRef<string | null>(null);
 	const onSelectEntityRef = useRef(onSelectEntity);
 	onSelectEntityRef.current = onSelectEntity;
+	const pidRef = useRef(projectId);
+	pidRef.current = projectId;
+	const prevPidRef = useRef(projectId);
+
+	useEffect(() => {
+		if (prevPidRef.current !== projectId) {
+			prevPidRef.current = projectId;
+			setPageData(null);
+			setLodData(null);
+			setLodCenter(null);
+			setLineage(null);
+			setDetail(null);
+			setProblem(null);
+			setMountBusy(false);
+			setOffset(0);
+			initialPropEntityRef.current = selectedEntityRef.current;
+			autoSelectedEntityRef.current = null;
+		}
+	}, [projectId]);
 
 	useEffect(() => {
 		void refreshTick;
@@ -100,11 +141,15 @@ export function VaultZoneExplorerTab({
 				setPageData(res);
 				setLatestFreshness(res.freshness ?? null);
 				if (!selectedEntityRef.current && res.items[0]) {
+					autoSelectedEntityRef.current = res.items[0].entity_name;
 					onSelectEntityRef.current(res.items[0].entity_name);
 				}
 			})
 			.catch((err) => {
-				if (!ac.signal.aborted) setProblem(parseProblemDetails(err));
+				if (!ac.signal.aborted) {
+					setPageData(null);
+					setProblem(parseProblemDetails(err));
+				}
 			});
 		return () => ac.abort();
 	}, [
@@ -118,10 +163,73 @@ export function VaultZoneExplorerTab({
 		setLatestFreshness,
 	]);
 
+	const totalEntities = pageData?.page?.total ?? 0;
+	const isLodMode = totalEntities > LOD_ENTITY_THRESHOLD;
+	const explicitPropCenter =
+		initialPropEntityRef.current &&
+		selectedEntity === initialPropEntityRef.current &&
+		selectedEntity !== autoSelectedEntityRef.current
+			? initialPropEntityRef.current
+			: null;
+	const pageDefaultLodCenter =
+		explicitPropCenter ?? pageData?.default_lod_center ?? null;
+	const effectiveLodCenter = lodCenter ?? pageDefaultLodCenter;
+
 	useEffect(() => {
 		void refreshTick;
 		if (!projectId || viewMode !== "graph") return;
 		const ac = new AbortController();
+		if (isLodMode) {
+			if (effectiveLodCenter) {
+				void api
+					.listVaultEntities(
+						projectId,
+						{
+							lod_center: effectiveLodCenter,
+							lod_hops: lodHops,
+							zone: zone || undefined,
+							q: q.trim() || undefined,
+							limit: LOD_ENTITY_THRESHOLD,
+							offset: 0,
+						},
+						ac.signal,
+					)
+					.then((res) => {
+						if (!ac.signal.aborted && res) setLodData(res);
+					})
+					.catch((err) => {
+						if (!ac.signal.aborted) {
+							setLodData(null);
+							setProblem(parseProblemDetails(err));
+						}
+					});
+			} else {
+				void api
+					.listVaultEntities(
+						projectId,
+						{ zone: "Z2", role: "hub", limit: LOD_ENTITY_THRESHOLD, offset: 0 },
+						ac.signal,
+					)
+					.then((hubRes) => {
+						if (ac.signal.aborted) return;
+						const defaultHub =
+							hubRes?.default_lod_center ??
+							pickDefaultLodHub(hubRes?.items ?? []);
+						if (defaultHub) {
+							setLodCenter(defaultHub);
+						} else if (hubRes) {
+							setLodData(hubRes);
+						}
+					})
+					.catch((err) => {
+						if (!ac.signal.aborted) {
+							setLodData(null);
+							setProblem(parseProblemDetails(err));
+						}
+					});
+			}
+			return () => ac.abort();
+		}
 		void api
 			.getVaultLineage(
 				projectId,
@@ -137,9 +245,24 @@ export function VaultZoneExplorerTab({
 			.then((res) => {
 				if (!ac.signal.aborted) setLineage(res);
 			})
-			.catch(() => undefined);
+			.catch((err) => {
+				if (!ac.signal.aborted) {
+					setLineage(null);
+					setProblem(parseProblemDetails(err));
+				}
+			});
 		return () => ac.abort();
-	}, [projectId, viewMode, selectedEntity, zone, q, refreshTick]);
+	}, [
+		projectId,
+		viewMode,
+		isLodMode,
+		effectiveLodCenter,
+		lodHops,
+		selectedEntity,
+		zone,
+		q,
+		refreshTick,
+	]);
 
 	useEffect(() => {
 		void refreshTick;
@@ -160,6 +283,13 @@ export function VaultZoneExplorerTab({
 	}, [projectId, selectedEntity, dialect, refreshTick]);
 
 	const graphData = useMemo(() => {
+		if (isLodMode && lodData) {
+			return buildLodNeighborhoodFromEntities(lodData.items ?? [], {
+				totalEntities,
+				lodCenter: effectiveLodCenter,
+				lodEdges: lodData.lod_edges,
+			});
+		}
 		const nodes: BipartiteCanvasNode[] = (lineage?.nodes ?? []).map((n) => ({
 			id: n.node_id,
 			type: "bipartite",
@@ -180,9 +310,49 @@ export function VaultZoneExplorerTab({
 			label: e.match_confidence,
 		}));
 		return { nodes, edges };
-	}, [lineage]);
+	}, [isLodMode, lodData, totalEntities, effectiveLodCenter, lineage]);
+
+	useEffect(() => {
+		void refreshTick;
+		if (!projectId) return;
+		const ac = new AbortController();
+		void refreshMountedContracts(projectId, ac.signal);
+		return () => ac.abort();
+	}, [projectId, refreshTick, refreshMountedContracts]);
+
+	const mountedByEntity = useMemo(() => {
+		const map = new Map<string, MountedContractSummaryResp>();
+		for (const mc of mountedContracts) {
+			map.set(mc.entity_name, mc);
+			for (const lp of mc.logical_ports ?? []) {
+				map.set(lp.port_view_name, mc);
+			}
+		}
+		return map;
+	}, [mountedContracts]);
 
 	const items = pageData?.items ?? [];
+	const selectedMount = selectedEntity
+		? (mountedByEntity.get(selectedEntity) ?? null)
+		: null;
+
+	const handleUpgradeMount = async (entityName?: string) => {
+		if (!projectId || mountBusy) return;
+		const reqPid = projectId;
+		setMountBusy(true);
+		setProblem(null);
+		try {
+			await upgradeMountedContractAction(
+				reqPid,
+				entityName ? { entity_name: entityName } : {},
+			);
+			if (pidRef.current === reqPid) bumpVisibilityRefresh();
+		} catch (err) {
+			if (pidRef.current === reqPid) setProblem(parseProblemDetails(err));
+		} finally {
+			if (pidRef.current === reqPid) setMountBusy(false);
+		}
+	};
 
 	return (
 		<div className="stack-md">
@@ -191,6 +361,12 @@ export function VaultZoneExplorerTab({
 					{problem.detail}
 				</div>
 			)}
+
+			<UpstreamWaveBanner
+				mounts={mountedContracts}
+				busy={mountBusy}
+				onUpgrade={(ent) => void handleUpgradeMount(ent)}
+			/>
 
 			<div className="panel row-between" style={{ flexWrap: "wrap", gap: 8 }}>
 				<div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
@@ -307,6 +483,23 @@ export function VaultZoneExplorerTab({
 												</td>
 												<td className="mono text-sm">{ent.col_count}</td>
 												<td>
+													{(() => {
+														const mc = mountedByEntity.get(ent.entity_name);
+														const upId =
+															ent.upstream_project_id ??
+															mc?.upstream_project_id;
+														const upWave =
+															ent.upstream_wave_number ??
+															mc?.upstream_wave_number;
+														const mRole = ent.mount_role ?? mc?.mount_role;
+														return upId && upWave != null ? (
+															<MountedContractBadge
+																upstreamProjectId={upId}
+																upstreamWaveNumber={upWave}
+																mountRole={mRole}
+															/>
+														) : null;
+													})()}
 													{ent.is_pii && (
 														<span className="pill pill-pii">PII</span>
 													)}
@@ -349,168 +542,67 @@ export function VaultZoneExplorerTab({
 						</>
 					) : (
 						<div className="stack-xs">
-							<div className="row-between">
+							<div className="row-between" style={{ flexWrap: "wrap", gap: 6 }}>
 								<span className="text-sm text-muted">
-									3-Hop Zone Lineage ({graphData.nodes.length} nodes)
+									{isLodMode
+										? `LOD Hub-Star (${graphData.nodes.length}/${totalEntities} · ${graphData.edges.length} edges · ${lodHops}-hop)`
+										: `3-Hop Zone Lineage (${graphData.nodes.length} nodes)`}
 								</span>
-								{(lineage?.omitted_count ?? 0) > 0 && (
-									<span className="pill pill-warn">
-										+{lineage?.omitted_count} omitted
-									</span>
-								)}
+								<div className="row" style={{ gap: 6 }}>
+									{isLodMode && (
+										<>
+											<button
+												type="button"
+												className="btn btn-sm"
+												onClick={() => setLodHops((h) => (h === 1 ? 2 : 1))}
+											>
+												{lodHops === 1 ? "Expand 2-Hop" : "1-Hop Focus"}
+											</button>
+											{effectiveLodCenter && (
+												<span className="pill mono">
+													Center: {effectiveLodCenter}
+												</span>
+											)}
+										</>
+									)}
+									{!isLodMode && (lineage?.omitted_count ?? 0) > 0 && (
+										<span className="pill pill-warn">
+											+{lineage?.omitted_count} omitted
+										</span>
+									)}
+								</div>
 							</div>
 							<BipartiteGraphCanvas
 								nodes={graphData.nodes}
 								edges={graphData.edges}
 								selectedNodeId={selectedEntity}
-								onSelectNode={(_nid, data) => onSelectEntity(data.label)}
-								ariaLabel="Bounded 3-Hop Data Vault Zone Flow"
+								onSelectNode={(_nid, data) => {
+									const nextTarget = data.parentHubId ?? data.label;
+									if (isLodMode && nextTarget) setLodCenter(nextTarget);
+									onSelectEntity(data.label);
+								}}
+								ariaLabel={
+									isLodMode
+										? "LOD Hub-Star Data Vault Graph"
+										: "Bounded 3-Hop Data Vault Zone Flow"
+								}
 							/>
 						</div>
 					)}
 				</section>
 
-				<section className="panel stack-md">
-					{detail ? (
-						<>
-							<div className="row-between">
-								<div>
-									<h2 className="h2-serif">{detail.summary.entity_name}</h2>
-									<div className="mono text-xs text-muted">
-										{detail.summary.zone} · {detail.summary.dv_role}
-									</div>
-								</div>
-								{onRunSampleProofFor && (
-									<button
-										type="button"
-										className="btn btn-sm"
-										onClick={() =>
-											onRunSampleProofFor(detail.summary.entity_name)
-										}
-									>
-										Trace Sample Rows →
-									</button>
-								)}
-							</div>
-
-							<div
-								className="tab-strip"
-								role="tablist"
-								aria-label="Entity Inspector"
-							>
-								{(
-									[
-										["overview", "Why & Query Hint"],
-										["columns", `Columns (${detail.columns.length})`],
-										["sql", "Scoped SQL"],
-										["ir", "IR JSON"],
-									] as const
-								).map(([id, label]) => (
-									<button
-										key={id}
-										type="button"
-										role="tab"
-										aria-selected={detailTab === id}
-										className="tab-btn"
-										onClick={() => setDetailTab(id)}
-									>
-										{label}
-									</button>
-								))}
-							</div>
-
-							{detailTab === "overview" && (
-								<div className="stack-sm">
-									<p style={{ margin: 0 }}>{detail.why_plain_english}</p>
-									<strong className="text-sm">Example Query</strong>
-									<pre className="code-block mono">{detail.query_hint_sql}</pre>
-									{detail.neighbor_entities.length > 0 && (
-										<div className="row">
-											{detail.neighbor_entities.map((ne) => (
-												<button
-													key={ne}
-													type="button"
-													className="btn btn-sm mono"
-													onClick={() => onSelectEntity(ne)}
-												>
-													{ne}
-												</button>
-											))}
-										</div>
-									)}
-								</div>
-							)}
-
-							{detailTab === "columns" && (
-								<div className="table-scroll-region">
-									<table className="responsive-table">
-										<thead>
-											<tr>
-												<th>Column</th>
-												<th>SQL Type</th>
-												<th>Role</th>
-												<th>Flags</th>
-											</tr>
-										</thead>
-										<tbody>
-											{detail.columns.map((c) => (
-												<tr key={c.col_name}>
-													<td className="mono">{c.col_name}</td>
-													<td className="mono">{c.sql_type}</td>
-													<td className="mono">{c.role}</td>
-													<td>
-														{c.is_pii ? "PII " : ""}
-														{c.nullable ? "NULL" : "NOT NULL"}
-													</td>
-												</tr>
-											))}
-										</tbody>
-									</table>
-								</div>
-							)}
-
-							{detailTab === "sql" && (
-								<div className="stack-sm">
-									<div className="row-between">
-										<span className="text-sm text-muted">
-											Target SQL Dialect
-										</span>
-										<select
-											className="select mono"
-											style={{ maxWidth: 160 }}
-											aria-label="Entity DDL SQL dialect"
-											value={dialect}
-											onChange={(e) =>
-												setDialect(e.target.value as DbtSqlDialect)
-											}
-										>
-											{DIALECTS.map((d) => (
-												<option key={d} value={d}>
-													{d}
-												</option>
-											))}
-										</select>
-									</div>
-									<pre className="code-block mono">{detail.scoped_ddl}</pre>
-									{detail.scoped_dml && (
-										<pre className="code-block mono">{detail.scoped_dml}</pre>
-									)}
-								</div>
-							)}
-
-							{detailTab === "ir" && (
-								<pre className="code-block mono">
-									{JSON.stringify(detail.scoped_ir_json, null, 2)}
-								</pre>
-							)}
-						</>
-					) : (
-						<p className="text-sm text-muted">
-							Select any Vault entity to inspect its purpose, SQL query hint,
-							columns, 8-dialect DDL, and IR JSON.
-						</p>
-					)}
-				</section>
+				<VaultEntityDetailPanel
+					detail={detail}
+					mountedContract={selectedMount}
+					dialect={dialect}
+					onDialectChange={setDialect}
+					onSelectEntity={onSelectEntity}
+					onFocusInGraph={(ent) => {
+						setLodCenter(ent);
+						setViewMode("graph");
+					}}
+					onRunSampleProofFor={onRunSampleProofFor}
+				/>
 			</div>
 		</div>
 	);

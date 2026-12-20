@@ -273,6 +273,8 @@ const mkConstraintsReport = (
 			score: 88,
 			classification: "NEEDS_STEER",
 			promoted_rejected_count: 0,
+			entity_coverage_ratio: 1.0,
+			compaction_applied: false,
 			absorbed_natively: ["BRK-01"],
 			bucket_a_ops: [
 				{
@@ -855,6 +857,8 @@ describe("Phase 1E Stage-3 Score & Lock-In Constraints Tabs", () => {
 					score: 88,
 					classification: "NEEDS_STEER",
 					promoted_rejected_count: 0,
+					entity_coverage_ratio: 1.0,
+					compaction_applied: false,
 					absorbed_natively: ["BRK-01"],
 					bucket_a_ops: [
 						{
@@ -1448,6 +1452,8 @@ describe("Phase 2D Pre-Seal Brief & Horizon Ratification", () => {
 							score: 85,
 							classification: "NEEDS_STEER",
 							promoted_rejected_count: 0,
+							entity_coverage_ratio: 1.0,
+							compaction_applied: false,
 							absorbed_natively: [],
 							bucket_a_ops: [],
 							bucket_b_questions: [

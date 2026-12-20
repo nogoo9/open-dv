@@ -177,8 +177,12 @@ def _sample_draft_and_profiles(
 
 
 def test_skill_refs_and_surface_reexport() -> None:
-    assert len(PUBLIC_SKILL_NAMES) == 7
-    assert PUBLIC_SKILL_NAMES[-2:] == ("opendv-constraints", "opendv-scoring")
+    assert len(PUBLIC_SKILL_NAMES) == 8
+    assert PUBLIC_SKILL_NAMES[-3:] == (
+        "opendv-constraints",
+        "opendv-scoring",
+        "opendv-conformance",
+    )
     assert helper_scan_surface is canonical_scan_surface
 
 

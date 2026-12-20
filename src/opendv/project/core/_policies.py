@@ -4,14 +4,21 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
 from opendv.models._security_guards import ARCHIVE_STREAM_CHUNK_BYTES
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import AuditLogRecord
 from opendv.models.json_hasher import CanonicalizationError, sha256_jcs
+from opendv.models.merkle import (
+    DECOMPOSABLE_ARTIFACT_KINDS,
+    KIND_ALLOWED_LEAF_KINDS,
+    MerkleArtifactManifest,
+)
 from opendv.models.project import RevisionMetadata
 from opendv.models.project_spi import (
     ARTIFACT_KIND_POLICIES,
@@ -73,6 +80,87 @@ def _hash_staged_attachment(staged_path: str) -> str:
     return hasher.hexdigest()
 
 
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _validate_merkle_manifest_op(
+    op: ArtifactWriteOp, kind: ArtifactKind, payload: Mapping[str, Any]
+) -> str:
+    """Validate a `merkle_v1` payload for decomposable kinds and return logical SHA-256."""
+    ctx: dict[str, str | int | bool | None] = {
+        "revision_id": op.revision_id,
+        "artifact_kind": str(kind),
+        "field": "payload",
+    }
+    if kind not in DECOMPOSABLE_ARTIFACT_KINDS:
+        raise OpenDVError(
+            f"Artifact kind '{kind}' does not support merkle_v1 manifests.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            context=ctx,
+        )
+    try:
+        manifest = MerkleArtifactManifest.model_validate(payload)
+    except ValueError as exc:
+        raise OpenDVError(
+            f"Invalid Merkle manifest for '{op.revision_id}': {exc}",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            context=ctx,
+        ) from exc
+    if manifest.artifact_kind != kind:
+        raise OpenDVError(
+            f"Merkle manifest artifact_kind '{manifest.artifact_kind}' != '{kind}'.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            context=ctx,
+        )
+    extra_kinds = set(manifest.sorted_leaves) - KIND_ALLOWED_LEAF_KINDS[kind]
+    if extra_kinds:
+        raise OpenDVError(
+            f"Disallowed Merkle leaf kind(s) {sorted(extra_kinds)} for '{kind}'.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            context=ctx,
+        )
+    for ekind, bucket in manifest.sorted_leaves.items():
+        for ekey, esha in bucket.items():
+            if not ekey or not _HEX64_RE.match(esha):
+                raise OpenDVError(
+                    f"Invalid Merkle leaf entry '{ekind}:{ekey}' in '{op.revision_id}'.",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                    context=ctx,
+                )
+    hdr = manifest.header
+    rec_self = hdr.get("manifest_sha256")
+    rec_logical = hdr.get("logical_content_sha256")
+    hdr_no_self = {k: v for k, v in hdr.items() if k != "manifest_sha256"}
+    try:
+        calc_self = sha256_jcs(
+            {
+                "envelope_version": "merkle_v1",
+                "artifact_kind": str(kind),
+                "header": hdr_no_self,
+                "sorted_leaves": manifest.sorted_leaves,
+            }
+        )
+    except CanonicalizationError as exc:
+        raise OpenDVError(
+            f"Manifest for '{op.revision_id}' is not JCS-canonicalizable: {exc}",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            context=ctx,
+        ) from exc
+    if not isinstance(rec_self, str) or rec_self != calc_self:
+        raise OpenDVError(
+            f"Merkle manifest self-digest mismatch for '{op.revision_id}'.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            context=ctx,
+        )
+    if not isinstance(rec_logical, str) or not _HEX64_RE.match(rec_logical.lower()):
+        raise OpenDVError(
+            f"Merkle manifest missing valid logical_content_sha256 for '{op.revision_id}'.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+            context=ctx,
+        )
+    return rec_logical.lower()
+
+
 def validate_and_normalize_artifact_op(op: ArtifactWriteOp) -> ArtifactWriteOp:
     """Verify ArtifactKind policy, JCS/binary SHA-256 digest, and append_only normalization."""
     kind = parse_artifact_kind(op.kind)
@@ -84,14 +172,18 @@ def validate_and_normalize_artifact_op(op: ArtifactWriteOp) -> ArtifactWriteOp:
         else:
             actual_sha = _hash_staged_attachment(op.staged_attachment_path or "")
     else:
-        try:
-            actual_sha = sha256_jcs(op.payload)
-        except CanonicalizationError as exc:
-            raise OpenDVError(
-                f"Payload for '{op.revision_id}' is not JCS-canonicalizable: {exc}",
-                error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
-                context={"revision_id": op.revision_id, "field": "payload"},
-            ) from exc
+        payload = op.payload
+        if isinstance(payload, Mapping) and payload.get("envelope_version") == "merkle_v1":
+            actual_sha = _validate_merkle_manifest_op(op, kind, payload)
+        else:
+            try:
+                actual_sha = sha256_jcs(payload)
+            except CanonicalizationError as exc:
+                raise OpenDVError(
+                    f"Payload for '{op.revision_id}' is not JCS-canonicalizable: {exc}",
+                    error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+                    context={"revision_id": op.revision_id, "field": "payload"},
+                ) from exc
 
     if actual_sha != op.content_sha256.lower():
         raise OpenDVError(

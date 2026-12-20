@@ -10,6 +10,7 @@ from typing import Any
 import opendv.models as m
 from opendv.constraints import scan_fragility_surface as scan_fragility_surface
 from opendv.modeling.token_utils import count_tokens
+from opendv.models.business_vault import BusinessRuleSatSpec
 from opendv.models.pii_tokenizer import strip_pii_spans
 
 MAX_ATTR_DESCRIPTION_TOKENS = 4_000
@@ -276,6 +277,16 @@ def _compact_pit_bridge(pb: m.PitBridgeSpec) -> dict[str, Any]:
     return out
 
 
+def _compact_bv_sat(bv: BusinessRuleSatSpec) -> dict[str, Any]:
+    return {
+        "sat_name": bv.sat_name,
+        "parent": bv.parent_name,
+        "rule_id": bv.rule_id,
+        "inputs": [inp.entity_name for inp in bv.inputs],
+        "computed_fields": [cf.name for cf in bv.computed_fields],
+    }
+
+
 def _compact_ir(
     ir: m.CertifiedVaultIR,
     *,
@@ -301,6 +312,12 @@ def _compact_ir(
             nb.update(refs)
         elif refs & ef:
             nb.add(pb.object_name)
+    for bv in ir.business_rule_sats:
+        refs = {bv.parent_name, *(inp.entity_name for inp in bv.inputs)}
+        if bv.sat_name in ef:
+            nb.update(refs)
+        elif refs & ef:
+            nb.add(bv.sat_name)
     nb -= ef
     bh = boundary_hubs or set()
 
@@ -312,6 +329,7 @@ def _compact_ir(
     ss = sorted(ir.satellites, key=lambda s: _p(s.sat_name))
     rs = sorted(ir.reference_tables, key=lambda r: _p(r.ref_name))
     pbs = sorted(ir.pit_bridges, key=lambda b: _p(b.object_name))
+    bvs = sorted(ir.business_rule_sats, key=lambda b: _p(b.sat_name))
     out: dict[str, Any] = {
         "project_id": ir.project_id, "wave_number": ir.wave_number,
         "ontology_version": ir.ontology_version,
@@ -341,10 +359,13 @@ def _compact_ir(
         ]
     if pbs:
         out["pit_bridges"] = [_compact_pit_bridge(pb) for pb in pbs[:cap]]
+    if bvs:
+        out["business_rule_sats"] = [_compact_bv_sat(bv) for bv in bvs[:cap]]
     if cap is not None and (
         om := {k: len(xs) - len(xs[:cap])
                for k, xs in (("hubs", hs), ("links", ks), ("satellites", ss),
-                             ("reference_tables", rs), ("pit_bridges", pbs))
+                             ("reference_tables", rs), ("pit_bridges", pbs),
+                             ("business_rule_sats", bvs))
                if len(xs) > len(xs[:cap])}
     ):
         out["omitted_counts"] = om

@@ -12,6 +12,16 @@ from typing import Any, Literal
 
 import httpx
 
+from opendv.agents._cli_env import is_billing_error
+from opendv.agents._runner_concurrency import (
+    DEFAULT_BASE_BACKOFF_SECONDS,
+    DEFAULT_MAX_BACKOFF_SECONDS,
+    DEFAULT_MAX_RATE_LIMIT_RETRIES,
+    MAX_SDK_CONCURRENCY,
+    RunnerConcurrencyControl,
+    SleepFn,
+    is_rate_limit_error,
+)
 from opendv.agents._sdk_helpers import (
     OPTIONAL_HTTP_ERROR_SPECS,
     SdkProvider,
@@ -198,6 +208,11 @@ class SdkHarnessRunner(AgentHarnessPort):
         module_loader: ModuleLoaderFn | None = None,
         client_factory: SdkClientFactory | None = None,
         mcp_session_factory: McpSessionFactory | None = None,
+        max_concurrency: int = MAX_SDK_CONCURRENCY,
+        max_rate_limit_retries: int = DEFAULT_MAX_RATE_LIMIT_RETRIES,
+        backoff_base_seconds: float = DEFAULT_BASE_BACKOFF_SECONDS,
+        backoff_max_seconds: float = DEFAULT_MAX_BACKOFF_SECONDS,
+        sleep_fn: SleepFn | None = None,
     ) -> None:
         self._provider: SdkProvider = provider
         self._api_key = api_key
@@ -206,6 +221,18 @@ class SdkHarnessRunner(AgentHarnessPort):
         self._module_loader = module_loader
         self._client_factory = client_factory
         self._mcp_session_factory = mcp_session_factory
+        self._concurrency = RunnerConcurrencyControl(
+            max_concurrency=max_concurrency,
+            hard_max=MAX_SDK_CONCURRENCY,
+            max_rate_limit_retries=max_rate_limit_retries,
+            backoff_base_seconds=backoff_base_seconds,
+            backoff_max_seconds=backoff_max_seconds,
+            sleep_fn=sleep_fn,
+        )
+
+    @property
+    def max_concurrency(self) -> int:
+        return self._concurrency.max_concurrency
 
     @property
     def provider_name(self) -> HarnessProvider:
@@ -373,6 +400,8 @@ class SdkHarnessRunner(AgentHarnessPort):
                         seq_ref=seq_ref,
                         mcp_session_factory=self._mcp_session_factory,
                         sdk_errors=sdk_errors,
+                        concurrency=self._concurrency,
+                        catch_types=catch_types,
                     )
                 except catch_types as exc:
                     inner = unwrap_opendv_error(exc)
@@ -381,25 +410,42 @@ class SdkHarnessRunner(AgentHarnessPort):
                     raise self._sdk_turn_error(exc, request.run_id) from exc
 
             user_prompt = build_stateless_turn_prompt(request, include_system=False)
+            raw_resp: Any = None
             try:
                 async with asyncio.timeout(float(request.budget.timeout_seconds)):
-                    raw_resp = (
-                        await self._invoke_claude(
-                            client,
-                            model_id=resolved_model.model_id,
-                            request=request,
-                            user_prompt=user_prompt,
-                            tools=[],
-                        )
-                        if self._provider == "claude"
-                        else await self._invoke_gemini(
-                            client,
-                            model_id=resolved_model.model_id,
-                            request=request,
-                            user_prompt=user_prompt,
-                            tools=[],
-                        )
-                    )
+                    for rl_attempt in range(self._concurrency.max_rate_limit_retries + 1):
+                        try:
+                            async with self._concurrency.acquire():
+                                raw_resp = (
+                                    await self._invoke_claude(
+                                        client,
+                                        model_id=resolved_model.model_id,
+                                        request=request,
+                                        user_prompt=user_prompt,
+                                        tools=[],
+                                    )
+                                    if self._provider == "claude"
+                                    else await self._invoke_gemini(
+                                        client,
+                                        model_id=resolved_model.model_id,
+                                        request=request,
+                                        user_prompt=user_prompt,
+                                        tools=[],
+                                    )
+                                )
+                            break
+                        except catch_types as exc:
+                            if (
+                                rl_attempt < self._concurrency.max_rate_limit_retries
+                                and not is_billing_error(exc)
+                                and not is_auth_error(exc, provider=self._provider)
+                                and is_rate_limit_error(exc)
+                            ):
+                                await self._concurrency.sleep(
+                                    self._concurrency.backoff_delay(rl_attempt, exc)
+                                )
+                                continue
+                            raise
             except catch_types as exc:
                 raise self._sdk_turn_error(exc, request.run_id) from exc
 
@@ -481,9 +527,10 @@ class SdkHarnessRunner(AgentHarnessPort):
                 await close_sdk_client(client, used_aio=used_aio)
 
     def _sdk_turn_error(self, exc: BaseException, run_id: str) -> OpenDVError:
+        billing_err = is_billing_error(exc)
         err_code = (
             ErrorCode.AGENT_NOT_CONFIGURED
-            if is_auth_error(exc, provider=self._provider)
+            if not billing_err and is_auth_error(exc, provider=self._provider)
             else ErrorCode.AGENT_EXECUTION_FAILED
         )
         err_text = redact_telemetry_text(str(exc))
@@ -491,6 +538,7 @@ class SdkHarnessRunner(AgentHarnessPort):
             f"SDK turn failed for provider '{self._provider}': {err_text[:300]}",
             error_code=err_code,
             run_id=run_id,
+            context={"reason": "billing_exhausted"} if billing_err else None,
         )
 
 

@@ -29,6 +29,11 @@ from opendv.storage.prover._dirty_probes import (
 )
 from opendv.storage.sql_compiler._ddl_common import planned_exclusion_sets, qualify_name
 from opendv.storage.sql_compiler._ddl_common import quote_ident as _qi
+from opendv.storage.sql_compiler._federation_compiler import (
+    FederationContext,
+    qualify_federated_name,
+    resolve_federation_context,
+)
 from opendv.storage.sql_compiler._sat_dml import build_sat_load_dml
 from opendv.storage.sql_compiler.compiler import CompiledSqlBundle
 
@@ -68,6 +73,29 @@ def exec_statements(conn: duckdb.DuckDBPyConnection, stmts: Sequence[str]) -> No
     """Execute a sequence of SQL statements against DuckDB."""
     for s in stmts:
         conn.execute(s)
+
+
+def exec_bundle_ddl(conn: duckdb.DuckDBPyConnection, bundle: CompiledSqlBundle) -> None:
+    """Execute optional DuckDB mounted-contract local stubs followed by bundle DDL statements."""
+    if stubs_sql := bundle.files.get("00_mounted_stubs_local_only.sql"):
+        conn.execute(stubs_sql)
+    exec_statements(conn, bundle.ddl_statements)
+
+
+def resolve_fed(ir: CertifiedVaultIR) -> FederationContext | None:
+    """Return FederationContext when IR declares mounted contracts or logical ports."""
+    return resolve_federation_context(ir) if (ir.mounted_contracts or ir.logical_ports) else None
+
+
+def q_fed(
+    zone_id: str,
+    name: str,
+    aliases: Mapping[str, str],
+    ir: CertifiedVaultIR,
+    fed: FederationContext | None,
+) -> str:
+    """Qualify local or mounted Hub/LogicalPort name for DuckDB proving."""
+    return qualify_federated_name(zone_id, name, aliases, "duckdb", ir, fed=fed)
 
 
 def detect_batch3_churn(
@@ -187,9 +215,12 @@ def detect_batch3_churn(
 __all__ = [
     "MASKED_PII_TOKEN",
     "detect_batch3_churn",
+    "exec_bundle_ddl",
     "exec_statements",
     "mask_counterexamples",
     "probe_batch4_bitemporal",
     "probe_delimiter_and_utf8_parity",
     "probe_dirty_bronze_canonicalization_parity",
+    "q_fed",
+    "resolve_fed",
 ]

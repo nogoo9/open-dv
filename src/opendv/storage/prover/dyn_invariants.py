@@ -11,6 +11,7 @@ import duckdb
 
 from opendv.models.vault_ir import hub_canonical_bk_cols
 from opendv.models.vault_ir_certified import CertifiedVaultIR
+from opendv.storage.prover._batch_probes import q_fed, resolve_fed
 from opendv.storage.prover._dyn_sat_checks import check_satellite_invariants, query_counterexamples
 from opendv.storage.prover.edge_batches import AdversarialBatchSummary
 from opendv.storage.sql_compiler._scalar_exprs import predicate_to_sqlglot
@@ -38,9 +39,12 @@ def run_all_dyn_invariants(
     *,
     skip_rules: frozenset[str] = frozenset(),
     failed_ri_edges_out: dict[str, set[str]] | None = None,
+    truncated_parents: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, bool], list[dict[str, str | int | float | None]]]:
     """Evaluate all 15 docs/03 §2.1 DV-DYN-001..015 invariants against :memory: DuckDB."""
     planned_hubs, excluded_links, excluded_sats = planned_exclusion_sets(ir)
+    fed = resolve_fed(ir)
+    ext_ro = fed.external_ro_hubs if fed is not None else frozenset()
     pii_cols = batch_summary.pii_columns
     zero_00 = zero_key_hex_sql("duckdb", is_error=False)
     zero_ff = zero_key_hex_sql("duckdb", is_error=True)
@@ -63,7 +67,7 @@ def run_all_dyn_invariants(
         _fail("DV-DYN-002", [{"issue": "boundary_shift_hash_collision"}])
 
     for h in hubs_by_name.values():
-        hf = qualify_name(h.zone_id, h.hub_name, aliases)
+        hf = q_fed(h.zone_id, h.hub_name, aliases, ir, fed)
         q_hk = _qi(h.columns[0].name)
         bk_cols = hub_canonical_bk_cols(h)
         dups = query_counterexamples(
@@ -131,10 +135,12 @@ def run_all_dyn_invariants(
                 _fail("DV-DYN-002", col_l)
         if "DV-DYN-007" not in skip_rules:
             for p in lk.participants:
+                if p.hub_name in truncated_parents:
+                    continue
                 hub = hubs_by_name.get(p.hub_name)
                 if hub is None:
                     continue
-                hf = qualify_name(hub.zone_id, hub.hub_name, aliases)
+                hf = q_fed(hub.zone_id, hub.hub_name, aliases, ir, fed)
                 q_hhk, q_fk = _qi(hub.columns[0].name), _qi(p.fk_col_name)
                 orphans = query_counterexamples(
                     conn,
@@ -181,11 +187,12 @@ def run_all_dyn_invariants(
         _fail,
         skip_rules=skip_rules,
         failed_ri_edges_out=failed_ri_edges_out,
+        truncated_parents=truncated_parents,
     )
 
     # DV-DYN-009: Zero Keys (-1, -2) and Ghost Record presence
     for h in hubs_by_name.values():
-        hf = qualify_name(h.zone_id, h.hub_name, aliases)
+        hf = q_fed(h.zone_id, h.hub_name, aliases, ir, fed)
         q_hk = _qi(h.columns[0].name)
         cnt_r = conn.execute(
             f"SELECT COUNT(*) FROM {hf} WHERE {q_hk} = {zero_00} OR {q_hk} = {zero_ff}"
@@ -214,7 +221,9 @@ def run_all_dyn_invariants(
 
     # DV-DYN-010: Staging-to-Hub & Staging-to-Link completeness
     for h in hubs_by_name.values():
-        hf = qualify_name(h.zone_id, h.hub_name, aliases)
+        if h.hub_name in ext_ro:
+            continue
+        hf = q_fed(h.zone_id, h.hub_name, aliases, ir, fed)
         q_hk = _qi(h.columns[0].name)
         for sb in h.source_bindings:
             stg = stg_by_tbl.get(sb.table_id)
@@ -322,7 +331,7 @@ def run_all_dyn_invariants(
         )
         hub_obj = hubs_by_name.get(pb.root_hub) if lnk_obj is None else None
         rf = (
-            qualify_name(hub_obj.zone_id, hub_obj.hub_name, aliases)
+            q_fed(hub_obj.zone_id, hub_obj.hub_name, aliases, ir, fed)
             if hub_obj is not None
             else (
                 qualify_name(lnk_obj.zone_id, lnk_obj.link_name, aliases)

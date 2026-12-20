@@ -264,6 +264,7 @@ def patch_modeling_decision(
 ) -> ProjectModelingDecision:
     """Revise (supersede + mint new ACTIVE) or revoke an existing ProjectModelingDecision."""
     clean_pid = validate_project_id_or_error(project_id)
+    _screen_user_text(req.title, "title")
     _screen_user_text(req.custom_direction, "custom_direction")
     _screen_user_text(req.rationale, "rationale")
     new_ent = (
@@ -354,8 +355,9 @@ def patch_modeling_decision(
             else old_dec.rationale
         )
         eff_dir = (req.custom_direction or "").strip()
+        eff_title = req.title.strip() if req.title and req.title.strip() else old_dec.title
         new_dedup = build_dedup_key(
-            old_dec.title,
+            eff_title,
             risk_category=old_dec.risk_category,
             scope_entities=eff_ent,
             scope_tables=eff_tbl,
@@ -375,7 +377,7 @@ def patch_modeling_decision(
             risk_category=old_dec.risk_category,
             question_id=old_dec.question_id,
             dedup_key=new_dedup,
-            title=old_dec.title,
+            title=eff_title,
             selected_option_id=None,
             selected_option_label=None,
             custom_direction=eff_dir,

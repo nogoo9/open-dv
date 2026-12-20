@@ -75,6 +75,7 @@ export type OntologyConceptDetailResp = S["OntologyConceptDetailResp"];
 export type VaultEntitySummary = S["VaultEntitySummary"];
 export type VaultZoneId = VaultEntitySummary["zone"];
 export type ModelingProgressPayload = S["ModelingProgressPayload"];
+export type DeltaSynthesisPlan = S["DeltaSynthesisPlan"];
 export type ModelingProgressPhase = ModelingProgressPayload["phase"];
 export type ModelingItemKind = ModelingProgressPayload["item_kind"];
 export type VaultPreviewLineage = S["VaultPreviewLineage"];
@@ -89,6 +90,7 @@ export type VaultLineageEdge = LineageEdgeSpec;
 export type VaultLineageResp = S["VaultLineageResp"];
 export type ScorecardCheckRow = S["ScorecardCheckRow"];
 export type VaultScorecardResp = S["VaultScorecardResp"];
+export type ProofScopeEnum = VaultScorecardResp["proof_scope"];
 export type GuidedDecisionCard = S["GuidedDecisionCard"];
 export type WaiverSubmitReq = S["WaiverSubmitReq"];
 export type ProjectModelingDecision = S["ProjectModelingDecision"];
@@ -234,7 +236,7 @@ export const STATIC_11_TARGETS: readonly StaticTargetMeta[] = (
 }));
 
 export const FORBIDDEN_GUIDED_JARGON =
-	/(?<![A-Za-z0-9])(DV-(?:STR|DYN|COL|AST|EVO|AP|G)-\d*|ONT-(?:AP|EVO)-\d+|ALG\.?\s*A\.[1-9][ab]?|EVAL-(?:AST|RUN|FMT)-\d+|CON-(?:HUB|LNK|SAT|TYP)-\d+|(?:TRAP|BRK|KEY|TMP|INV|EVO)-\d+|BKCC|CDK|CEGAR|SQLGlot|Hash[\s_]*Diff|TIER_U3)(?![A-Za-z0-9])/i;
+	/(?<![A-Za-z0-9])(DV-(?:STR|DYN|COL|AST|EVO|AP|G|CONF)-\d*|ONT-(?:AP|EVO)-\d+|ALG\.?\s*A\.[1-9][ab]?|EVAL-(?:AST|RUN|FMT)-\d+|CON-(?:HUB|LNK|SAT|TYP)-\d+|(?:TRAP|BRK|KEY|TMP|INV|EVO)-\d+|BKCC|CDK|CEGAR|SQLGlot|Hash[\s_]*Diff|TIER_U3)(?![A-Za-z0-9])/i;
 
 export interface BudgetCaps {
 	readonly max_turns: number;

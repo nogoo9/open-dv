@@ -325,7 +325,9 @@ export function App() {
 							<span className="pill pill-warn">Project Snapshot Override</span>
 						)}
 					</span>
-					<span className="pill desktop-only">{revLabel}</span>
+					<span className="pill desktop-only wb-topbar-rev" title={revLabel}>
+						{revLabel}
+					</span>
 					<button
 						type="button"
 						className="btn btn-sm desktop-only"

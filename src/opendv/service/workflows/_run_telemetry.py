@@ -98,7 +98,7 @@ def mark_run_failed(
     detail: str,
 ) -> None:
     """Persist FAILED RunStateResp and emit RUN_FAILED stream event if not already emitted."""
-    from opendv.service.workflows._run_adapters import ServiceRunEventSink
+    from opendv.service.workflows._run_event_sink import ServiceRunEventSink
 
     if state.status != "FAILED":
         record_run_state(
@@ -166,7 +166,6 @@ def _apply_run_state_overlays(
     eff_timeout = initial.effective_timeout_seconds or base_budget.timeout_seconds
 
     signals = runtime_store.poll_control_signals(project_id, run_id, after_seq=0)
-    log_page = runtime_store.tail_run_events(project_id, run_id, since_seq=0)
 
     for sig in signals:
         if sig.action == "raise-budget":
@@ -174,7 +173,7 @@ def _apply_run_state_overlays(
             eff_tokens += int(sig.extra_tokens or 0)
             eff_timeout += int(sig.extra_timeout_seconds or 0)
 
-    max_seq = max([base.last_seq, *(ev.seq for ev in log_page.events)])
+    max_seq = max(base.last_seq, runtime_store.max_run_event_seq(project_id, run_id))
     return base.model_copy(
         update={
             "project_id": base.project_id or project_id,
@@ -238,6 +237,12 @@ def list_project_runs(
         )
         if step is not None and state.step != step:
             continue
+        if project_service is not None and state.step == "step6" and state.status == "RUNNING":
+            from opendv.service.workflows._vault_run import reconcile_orphaned_step6_state
+
+            state = reconcile_orphaned_step6_state(
+                project_service, runtime_store, project_id, state
+            )
         runs.append(state)
     return runs
 
@@ -246,13 +251,26 @@ def list_run_attempts(
     runtime_store: RuntimeCoordinationStore,
     project_id: str,
     run_id: str,
+    *,
+    project_service: ProjectService | None = None,
+    include_draft_ir: bool = True,
 ) -> list[AttemptSnapshotSpec]:
-    """Return persisted AttemptSnapshotSpec history for run_id."""
+    """Return persisted AttemptSnapshotSpec history for run_id (hydrating IR when requested)."""
     rows = runtime_store.list_run_states(project_id, "attempt_snapshot", run_id=run_id)
     if not rows:
         load_latest_run_state(runtime_store, project_id, run_id)
         return []
-    return [AttemptSnapshotSpec.model_validate_json(r.payload_json) for r in rows]
+    snaps = [AttemptSnapshotSpec.model_validate_json(r.payload_json) for r in rows]
+    if not include_draft_ir:
+        return snaps
+    from opendv.service.workflows._runtime_ir_blobs import hydrate_attempt_snapshot
+
+    return [
+        hydrate_attempt_snapshot(
+            snap, runtime_store, project_id, project_service=project_service
+        )
+        for snap in snaps
+    ]
 
 
 def tail_run_logs(
@@ -489,6 +507,8 @@ _MCP_REV_KIND_ALIASES: dict[str, ArtifactKind] = {
     "ocr_receipt": ArtifactKind.OCR_RECEIPT,
     "mcp_receipt": ArtifactKind.MCP_RECEIPT,
     "modeling_decision": ArtifactKind.MODELING_DECISION,
+    "conformance_snapshot": ArtifactKind.CONFORMANCE_SNAPSHOT,
+    "mounted_contract": ArtifactKind.MOUNTED_CONTRACT,
 }
 
 

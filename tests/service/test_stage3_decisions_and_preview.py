@@ -15,7 +15,6 @@ from opendv.agents._pii_redact import redact_telemetry_text
 from opendv.modeling import DVModelingResult
 from opendv.modeling._interrupt_policy import attach_conflicting_decision_ids
 from opendv.modeling._modeling_progress import (
-    _MAX_PROGRESS_FRAMES,
     _MAX_PROGRESS_PAYLOAD_BYTES,
     emit_modeling_progress,
 )
@@ -204,12 +203,12 @@ def _dv_result(
 
 
 def test_p2_runtime_sqlite_v2_to_v3_migration_upsert_and_purge(tmp_path: Path) -> None:
-    """Verify fresh v3 creation, ?mode=ro safety on v2, v2->v3 upgrade, O(1) upsert, and purge."""
+    """Verify fresh v6 creation, ?mode=ro safety on v2, v2->v6 upgrade, O(1) upsert, and purge."""
     fresh_store = SqliteRuntimeStore(tmp_path / "fresh_home")
     assert fresh_store.get_draft_preview("proj-fresh", "run-1") is None
     fresh_store.upsert_draft_preview("proj-fresh", "run-1", '{"run_id":"run-1","attempt":1}', updated_at="2026-01-01T00:00:00Z")
     with sqlite3.connect(fresh_store.db_path) as conn_fresh:
-        assert int(conn_fresh.execute("PRAGMA user_version").fetchone()[0]) == RUNTIME_USER_VERSION == 5
+        assert int(conn_fresh.execute("PRAGMA user_version").fetchone()[0]) == RUNTIME_USER_VERSION == 6
         assert conn_fresh.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='run_draft_previews'").fetchone() is not None
 
     v2_store = SqliteRuntimeStore(tmp_path / "v2_home")
@@ -226,7 +225,7 @@ def test_p2_runtime_sqlite_v2_to_v3_migration_upsert_and_purge(tmp_path: Path) -
     assert v2_store.get_draft_preview("proj-b", "run-1") == '{"run_id":"run-1","attempt":1}'
 
     with sqlite3.connect(v2_store.db_path) as conn_v3:
-        assert int(conn_v3.execute("PRAGMA user_version").fetchone()[0]) == RUNTIME_USER_VERSION == 5
+        assert int(conn_v3.execute("PRAGMA user_version").fetchone()[0]) == RUNTIME_USER_VERSION == 6
         assert int(conn_v3.execute("SELECT COUNT(*) FROM run_draft_previews WHERE project_id = ? AND run_id = ?", ("proj-a", "run-1")).fetchone()[0]) == 1
 
     v2_store.purge_project_runtime_state("proj-a")
@@ -235,7 +234,7 @@ def test_p2_runtime_sqlite_v2_to_v3_migration_upsert_and_purge(tmp_path: Path) -
 
 
 def test_p2_modeling_progress_payload_bounds_redaction_and_import_safety(tmp_path: Path) -> None:
-    """Verify Layer-3 import safety, <=250 cap, <=8192B truncation, omitted status, and PII scrubbing."""
+    """Verify Layer-3 import safety, shard coalescing + uncapped milestone emission, <=8192B truncation, omitted status, and PII scrubbing."""
     mod_path = Path(__file__).resolve().parents[2] / "src" / "opendv" / "modeling" / "_modeling_progress.py"
     tree = ast.parse(mod_path.read_text(encoding="utf-8"), filename=str(mod_path))
     imported_opendv: set[str] = set()
@@ -256,11 +255,17 @@ def test_p2_modeling_progress_payload_bounds_redaction_and_import_safety(tmp_pat
             sink, "run-p2-cap", phase="synthesis", stage_id="S6-02", attempt=1, max_attempts=3,
             item_kind="shard", item_label=f"Shard {idx}", completed=idx, total=260, seq_ref=seq_ref,
         )
-        for idx in range(1, _MAX_PROGRESS_FRAMES + 6)
+        for idx in range(1, 250 + 6)
     ]
-    assert emitted[:_MAX_PROGRESS_FRAMES] == [True] * _MAX_PROGRESS_FRAMES and emitted[_MAX_PROGRESS_FRAMES:] == [False] * 5
+    # Coalescing reduces intermediate shard frames (1, 11, 21, ..., 251 -> 26 frames)
+    assert emitted[0] is True and sum(emitted) < 250
+    # Milestone transitions emit uncapped even after >250 progress calls
+    assert emit_modeling_progress(
+        sink, "run-p2-cap", phase="gates", stage_id="S6-04", attempt=1, max_attempts=3,
+        item_kind="gate", item_label="Gates complete", completed=1, total=1, seq_ref=seq_ref,
+    ) is True
     cap_events = store.tail_run_events(pid, "run-p2-cap", since_seq=0).events
-    assert len(cap_events) == _MAX_PROGRESS_FRAMES and all("status" not in ev.payload for ev in cap_events)
+    assert len(cap_events) == sum(emitted) + 1 and all("status" not in ev.payload for ev in cap_events)
 
     assert emit_modeling_progress(
         sink, "run-p2-big", phase="gates", stage_id="S6-04", attempt=1, max_attempts=3,

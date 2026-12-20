@@ -131,6 +131,36 @@ _AUTH_ERROR_MARKERS: tuple[str, ...] = (
 )
 
 
+_BILLING_ERROR_MARKERS: tuple[str, ...] = (
+    "credit balance is too low",
+    "insufficient credits",
+    "insufficient_quota",
+    "billing_hard_limit",
+    "quota exceeded",
+)
+CLAUDE_CLI_BILLING_HINT = (
+    "Check API credits or remove a depleted ANTHROPIC_API_KEY from the opendv keyring "
+    "to use claude.ai login."
+)
+
+
+def is_billing_error(err: BaseException | str) -> bool:
+    """Classify a message or exception as a non-retryable billing/quota failure."""
+    if isinstance(err, BaseExceptionGroup):
+        return any(is_billing_error(sub) for sub in err.exceptions)
+    if not isinstance(err, str):
+        resp = getattr(err, "response", None)
+        for cand in (
+            getattr(err, "status_code", None),
+            getattr(resp, "status_code", None),
+            getattr(err, "code", None),
+        ):
+            if isinstance(cand, int) and not isinstance(cand, bool) and cand == 402:
+                return True
+    low = (err if isinstance(err, str) else str(err)).lower()
+    return any(marker in low for marker in _BILLING_ERROR_MARKERS)
+
+
 def is_auth_error(
     err: BaseException | str,
     *,

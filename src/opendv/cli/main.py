@@ -1,9 +1,10 @@
-"""Root Typer application wiring all 16 Open-DV CLI entries (14 groups + 2 commands)."""
+"""Root Typer application wiring all 17 Open-DV CLI entries (15 groups + 2 commands)."""
 
 from __future__ import annotations
 
 import contextlib
 import io
+import logging
 import os
 import sys
 from collections.abc import Sequence
@@ -16,6 +17,7 @@ from pydantic import ValidationError
 from opendv.cli._commands_constraints import constraints_app
 from opendv.cli._commands_parse import parse_app
 from opendv.cli._commands_project import project_app
+from opendv.cli._commands_registry import registry_app
 from opendv.cli._commands_scoring import score_app
 from opendv.cli._commands_settings import project_settings_app, settings_app
 from opendv.cli._commands_skills import skills_app
@@ -49,7 +51,7 @@ project_app.add_typer(project_settings_app, name="settings")
 
 
 def build_cli_app() -> typer.Typer:
-    """Construct the unified `opendv` Typer application with 14 Typer groups and 2 commands."""
+    """Construct the unified `opendv` Typer application with 15 Typer groups and 2 commands."""
     cli = typer.Typer(
         name="opendv",
         help="Open-DV V2 CLI for ontology discovery, Data Vault 2.0 synthesis, and storage.",
@@ -94,6 +96,7 @@ def build_cli_app() -> typer.Typer:
     cli.add_typer(mcp_app, name="mcp")
     cli.add_typer(secrets_app, name="secrets")
     cli.add_typer(project_app, name="project")
+    cli.add_typer(registry_app, name="registry")
     cli.add_typer(source_app, name="source")
     cli.add_typer(ontology_app, name="ontology")
     cli.add_typer(vault_app, name="vault")
@@ -119,11 +122,28 @@ def _ensure_utf8_stdio() -> None:
                 stream.reconfigure(encoding="utf-8", errors="replace")
 
 
+def _configure_json_logging() -> None:
+    """Keep third-party INFO logs off stdout so `--json` emits pure JSON."""
+    noisy_names = ("mcp", "uvicorn", "httpx", "httpcore", "anyio")
+    for name in noisy_names:
+        logger = logging.getLogger(name)
+        logger.setLevel(logging.WARNING)
+        for handler in logger.handlers:
+            if isinstance(handler, logging.StreamHandler) and handler.stream is sys.stdout:
+                handler.setStream(sys.stderr)
+    root_logger = logging.getLogger()
+    for handler in root_logger.handlers:
+        if isinstance(handler, logging.StreamHandler) and handler.stream is sys.stdout:
+            handler.setStream(sys.stderr)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the `opendv` CLI returning a typed `CliExitCode` integer."""
     _ensure_utf8_stdio()
     args = list(argv) if argv is not None else sys.argv[1:]
     json_flag = "--json" in args
+    if json_flag:
+        _configure_json_logging()
     try:
         rv = app(args=args, prog_name="opendv", standalone_mode=False)
         if isinstance(rv, int):

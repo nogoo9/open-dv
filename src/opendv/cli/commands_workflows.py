@@ -18,6 +18,7 @@ from opendv.cli._commands_glossary_cli import (
 )
 from opendv.cli._commands_grounding import ontology_fibo_sync, ontology_ground
 from opendv.cli._commands_scoring import execute_vault_horizon
+from opendv.cli._commands_storage import storage_app
 from opendv.cli._commands_visibility import (
     ontology_accountability,
     ontology_concepts_app,
@@ -43,13 +44,11 @@ from opendv.models import (
     OntologyValidateReq,
     OpenDVError,
     RunControlReq,
-    SqlQueryReq,
-    StorageCompileReq,
-    StorageTargetReq,
     VaultBuildReq,
     WaiverSubmitReq,
 )
 from opendv.models.enrichment import StewardControlLevel
+from opendv.models.wire_dtos_conformance import ExplainScopeReq
 
 RunOpt = Annotated[str, typer.Option("--run", help="Run identifier.")]
 WaitOpt = Annotated[bool, typer.Option("--wait", help="Poll until run finishes or pauses.")]
@@ -64,6 +63,9 @@ ExtraTokensOpt = Annotated[int | None, typer.Option("--extra-tokens")]
 ExtraTimeoutOpt = Annotated[int | None, typer.Option("--extra-timeout")]
 WaveOpt = Annotated[str | None, typer.Option("--wave", help="Target wave identifier.")]
 SealOpt = Annotated[bool, typer.Option("--seal", help="Atomically seal target wave if CERTIFIED.")]
+FullRebuildOpt = Annotated[
+    bool, typer.Option("--full-rebuild", help="Disable incremental dirty-cone reuse.")
+]
 
 # ---- ontology ----
 ontology_app = typer.Typer(
@@ -136,7 +138,7 @@ def ontology_control(
     extra_tokens: ExtraTokensOpt = None,
     extra_timeout: ExtraTimeoutOpt = None,
 ) -> None:
-    """Send live pause, hint, or raise-budget control signal to a Step 4 run."""
+    """Send pause, hint, or raise-budget control signal to a running or paused Step 4 run."""
     run_cli_action(
         ctx,
         lambda c: c.control_ontology_run(
@@ -302,6 +304,21 @@ def vault_build(
     wave: WaveOpt = None,
     seal: SealOpt = False,
     wait: WaitOpt = False,
+    full_rebuild: FullRebuildOpt = False,
+    explain_scope: Annotated[
+        bool,
+        typer.Option(
+            "--explain-scope",
+            help="Dry-run impact scope breakdown without starting a synthesis run.",
+        ),
+    ] = False,
+    registry_path: Annotated[
+        Path | None,
+        typer.Option(
+            "--registry-path",
+            help="Optional conformance registry directory for --explain-scope mount diffs.",
+        ),
+    ] = None,
     no_interrupts: Annotated[
         bool,
         typer.Option(
@@ -310,7 +327,20 @@ def vault_build(
         ),
     ] = False,
 ) -> None:
-    """Launch Step 6 Data Vault 2.0 synthesis (policy, wave, seal, no-interrupts)."""
+    """Launch Step 6 Data Vault 2.0 synthesis (policy, wave, seal, full-rebuild, explain-scope)."""
+    if explain_scope:
+        run_cli_action(
+            ctx,
+            lambda c: c.explain_run_scope(
+                project,
+                ExplainScopeReq(
+                    wave_id=wave,
+                    full_rebuild=full_rebuild,
+                    registry_path=str(registry_path) if registry_path is not None else None,
+                ),
+            ),
+        )
+        return
     run_cli_action(
         ctx,
         lambda c: c.build_vault(
@@ -319,6 +349,7 @@ def vault_build(
                 policy=policy,  # type: ignore[arg-type]
                 wave_id=wave,
                 seal=seal,
+                full_rebuild=full_rebuild,
                 interrupts_mode="advisory_only" if no_interrupts else "auto",
             ),
             wait=wait,
@@ -489,107 +520,4 @@ def vault_logs(
     run_cli_action(ctx, _run)
 
 
-# ---- storage ----
-storage_app = typer.Typer(
-    name="storage",
-    help="Compile targets, apply local DuckDB/Parquet migrations, regenerate, and query SQL.",
-    no_args_is_help=True,
-)
-
-
-@storage_app.command("compile")
-def storage_compile(
-    ctx: typer.Context,
-    project: ProjectOpt,
-    target: Annotated[str, typer.Option("--target", help="Target id or 'all'.")],
-    dbt_dialect: Annotated[str, typer.Option("--dbt-dialect")] = "duckdb",
-    verify_runtime: Annotated[bool, typer.Option("--verify-runtime")] = False,
-    wave: WaveOpt = None,
-    out: Annotated[
-        Path | None,
-        typer.Option("--out", help="Optional output directory to copy compiled DDL artifacts."),
-    ] = None,
-) -> None:
-    """Compile CertifiedVaultIR into target SQL/dbt/Databricks/Iceberg bundles."""
-
-    def _run(client: CliClient) -> Any:
-        compiled = client.compile_storage(
-            project,
-            StorageCompileReq(
-                target_id=target,
-                dbt_sql_dialect=dbt_dialect,  # type: ignore[arg-type]
-                verify_runtime=verify_runtime,
-                wave_id=wave,
-            ),
-        )
-        if out is not None:
-            targets = compiled if isinstance(compiled, list) else [compiled]
-            for item in targets:
-                dest = out / item.target_id if isinstance(compiled, list) else out
-                client.export_storage_target(project, item.target_id, out_path=dest, as_zip=False)
-        return compiled
-
-    run_cli_action(ctx, _run)
-
-
-@storage_app.command("export")
-def storage_export(
-    ctx: typer.Context,
-    project: ProjectOpt,
-    target: Annotated[str, typer.Option("--target", help="Target id to export.")],
-    out: Annotated[Path, typer.Option("--out", help="Output directory or .zip file path.")],
-    as_zip: Annotated[
-        bool, typer.Option("--zip", help="Write a .zip archive instead of a directory.")
-    ] = False,
-) -> None:
-    """Export compiled target DDL, SQL, dbt, or manifest artifacts."""
-    run_cli_action(
-        ctx,
-        lambda c: c.export_storage_target(project, target, out_path=out, as_zip=as_zip),
-    )
-
-
-@storage_app.command("migrate")
-def storage_migrate(
-    ctx: typer.Context,
-    project: ProjectOpt,
-    target: Annotated[str, typer.Option("--target", help="duckdb_local or parquet.")],
-    wave: WaveOpt = None,
-    seal: SealOpt = False,
-) -> None:
-    """Apply certified storage schema DDL and bronze/DV2 load into local DuckDB or Parquet."""
-    run_cli_action(
-        ctx,
-        lambda c: c.migrate_storage(
-            project,
-            StorageTargetReq(target_id=target, wave_id=wave, seal=seal),
-        ),
-    )
-
-
-@storage_app.command("regenerate")
-def storage_regenerate(
-    ctx: typer.Context,
-    project: ProjectOpt,
-    target: Annotated[str, typer.Option("--target", help="Target id or 'all'.")],
-    wave: WaveOpt = None,
-) -> None:
-    """Re-verify and regenerate local storage artifacts against CertifiedVaultIR."""
-    run_cli_action(
-        ctx,
-        lambda c: c.regenerate_storage(
-            project,
-            StorageTargetReq(target_id=target, wave_id=wave),
-        ),
-    )
-
-
-@storage_app.command("query")
-def storage_query(
-    ctx: typer.Context,
-    project: ProjectOpt,
-    sql: Annotated[str, typer.Option("--sql", help="Read-only SELECT/WITH SQL statement.")],
-    limit: Annotated[int, typer.Option("--limit")] = 1000,
-) -> None:
-    """Execute a read-only SQL query against local DuckDB/Parquet views."""
-    run_cli_action(ctx, lambda c: c.query_storage(project, SqlQueryReq(sql=sql, limit=limit)))
+__all__ = ["ontology_app", "storage_app", "vault_app"]

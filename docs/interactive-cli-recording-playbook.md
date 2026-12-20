@@ -17,7 +17,7 @@ uv tool install open-dv-py
 #   macOS:        brew install tesseract
 #   Ubuntu/Debian: sudo apt install -y tesseract-ocr
 
-# 2. Export all 5 Open-DV skills (opendv-copilot + 4 specialists) into your coding agent
+# 2. Export all 8 Open-DV skills (opendv-copilot + 7 specialists) into your coding agent
 uv run opendv --json skills list
 uv run opendv skills export --target agents --force   # for Antigravity (agy) -> .agents/skills/
 uv run opendv skills export --target claude --force   # for Claude Code (claude) -> .claude/skills/
@@ -40,7 +40,7 @@ uv run opendv --json doctor --probe
 uv tool install open-dv-py
 # Scanned-PDF OCR prerequisite: winget install UB-Mannheim.TesseractOCR
 
-# 2. Export all 5 Open-DV skills into your coding agent
+# 2. Export all 8 Open-DV skills into your coding agent
 uv run opendv --json skills list
 uv run opendv skills export --target agents --force   # for Antigravity (agy) -> .agents/skills/
 uv run opendv skills export --target claude --force   # for Claude Code (claude) -> .claude/skills/
@@ -59,7 +59,7 @@ When `agy` or `claude` acts as your interactive terminal co-pilot driving Stage 
 - **Option A — API Key in Secret Store (Recommended, avoids nested CLI spawning):**
   ```bash
   # Interactive hidden prompt (never pass secrets as CLI arguments)
-  uv run opendv secrets set --key GEMINI_API_KEY --prompt
+  uv run opendv secrets set GEMINI_API_KEY --prompt
   uv run opendv --json settings set --harness-provider gemini
   ```
 - **Option B — Reuse Signed-In CLI Harness (Zero Extra API Key):**
@@ -107,7 +107,7 @@ Launch **`agy`** (or **`claude`**) inside your project workspace (`1920×1080` d
 - **What appears on screen:**
   - Agent runs `uv run opendv --json vault build --project am_copilot --policy balanced --wait` (no `--no-interrupts`).
   - If a `HOLD_CHECKPOINTED` steward interrupt triggers (e.g., survivorship, `esat_*` vs `t_lnk_*`, or `ref_*` demotion), the agent runs `vault status --holds-only`, summarizes the choice, waits for your answer, writes `vault_answers.json`, and calls `opendv --json vault hold ... --wait`.
-  - Agent prints `vault entities list` (`Z0–Z4` Hubs, Links, PII/MAS Satellites), `vault scorecard` (`V1–V6b`), `vault fragility` (`EVO-01..08`), and `vault sample-proof` (`-1`/`-2` Zero-Keys & Ghost seeds).
+  - Agent prints `vault entities list` (`Z0–Z4` Hubs, Links, PII/MAS Satellites), `vault scorecard` (`V1–V6b`), `constraints analyze` (`CON-*` / `EVO-01..08`), `score evaluate` (6-Pillar score), and `vault sample-proof` (`-1`/`-2` Zero-Keys & Ghost seeds).
 
 ### Beat 5 · Compile SQL/dbt, Materialize DuckDB, Peek Live Rows & Seal
 - **Prompt you type:**
@@ -158,8 +158,9 @@ When you need an **unattended, pixel-accurate real screen capture** (without des
 
 - **Backend (`scripts/video/web_tty_server.py`):** FastAPI + WebSocket bridge connected directly to a real interactive PTY (`pywinpty` ConPTY on Windows; stdlib `pty` + `termios` on macOS/Linux) running `powershell.exe` or `bash`, writing timestamps to `pty_raw.log`.
 - **Frontend (`scripts/video/web_tty.html`):** Full `1920×1080` `xterm.js` terminal (`@xterm/xterm` + `@xterm/addon-fit` vendored into `.dev/web-tty-vendor/`).
-- **Capture Driver (`scripts/video/record_web_tty_copilot.mjs`):** Launches headless Playwright Chromium with `recordVideo`, types lossless keystrokes over the WebSocket (`--agent claude` default, or `--agent agy` after CLI onboarding), waits cleanly at every Steward Checkpoint (with `--resume <session_id>` support for multi-part continuation), and records exact beat timestamps (`tut-09-web-tty-events.json`).
-- **Post-Processor (`scripts/video/postprocess_web_tty.py`):** Produces both a `1x` uncut archival MP4 (`tut-09-copilot-real-screen-raw.mp4`) and a paced (`1x` interactive / `6x` silent wait) + `Kore` `-16 LUFS` narrated MP4 (`tut-09-copilot-real-screen.mp4`) plus synced `.vtt`/`.srt` captions and `1280×720` poster `.webp` from the real captured WebM frames.
+- **Capture Driver (`scripts/video/record_web_tty_copilot.mjs`):** Launches headless Playwright Chromium with `recordVideo`, types lossless keystrokes over the WebSocket (`--agent claude` default, or `--agent agy` after CLI onboarding), waits cleanly at every Steward Checkpoint (with `--resume <session_id> --part <N> --resume-mode <mode>` support for multi-part continuation), and records exact beat timestamps (`tut-09-web-tty-events.json`).
+- **Dataset Prep (`scripts/video/prepare_olist_demo_dataset.py`):** Downloads the official CC0 Olist Brazilian e-commerce dataset (7 CSVs) into `.dev/video-cache/olist-raw/` and curates a referentially intact slice plus `marketplace_data_notes.md` into `.dev/odv-olist-demo/data/` (including 20 repeat `customer_unique_id` values, 53 multi-item orders, 33 split-payment orders, and 16 undelivered orders).
+- **Post-Processor (`scripts/video/postprocess_web_tty.py`):** Produces both a `1x` uncut archival MP4 (`tut-09-copilot-real-screen-raw.mp4`) and a paced (`1x` interactive / adaptive `6x`–`10x` silent wait) + `Kore` `-16 LUFS` narrated MP4 (`tut-09-copilot-real-screen.mp4`) plus synced `.vtt`/`.srt` captions and `1280×720` poster `.webp` from the real captured WebM/MKV frames.
 
 ### Quick Start (Windows, macOS & Linux)
 

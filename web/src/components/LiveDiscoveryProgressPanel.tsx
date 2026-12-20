@@ -213,7 +213,9 @@ export function LiveDiscoveryProgressPanel() {
 	const modeLabel =
 		domainMode === "fibo"
 			? `FIBO (${activeProject?.domain_namespace ?? "fibo"})`
-			: `Custom Domain (Glossary-Guided · ${activeProject?.domain_namespace ?? "default"})`;
+			: domainMode === "glossary"
+				? `Enterprise Glossary (${activeProject?.domain_namespace ?? "default"})`
+				: `Arbitrary Cold Start (${activeProject?.domain_namespace ?? "default"})`;
 
 	return (
 		<section

@@ -5,8 +5,11 @@ Zero duckdb, sqlglot, or opendv.sources imports.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import networkx as nx  # type: ignore[import-untyped]
 
+from opendv.models.conformance import LogicalPortContractSpec, MountedEntityContractSpec
 from opendv.models.diagnostics import KeyTierEnum, VerifierDiagnostic
 from opendv.models.vault_ir import PredicateBranch, PredicateLeaf, PredicateNode
 from opendv.models.vault_ir_certified import CertifiedLinkSpec, CertifiedVaultIR
@@ -118,17 +121,37 @@ def _check_sal_ordering(
         )
 
 
-def check_v1_dag_rules(ir: CertifiedVaultIR) -> list[VerifierDiagnostic]:
+def check_v1_dag_rules(
+    ir: CertifiedVaultIR,
+    *,
+    mounted_contracts: Sequence[MountedEntityContractSpec] = (),
+    logical_ports: Sequence[LogicalPortContractSpec] = (),
+) -> list[VerifierDiagnostic]:
     """Run DV-STR-001..015 topological and structural rules on CertifiedVaultIR."""
+    from opendv.verifier._v25_conf_mounts import index_mounted_refs
+
     diags: list[VerifierDiagnostic] = []
     hubs_by_name = {h.hub_name: h for h in ir.hubs}
     links_by_name = {lnk.link_name: lnk for lnk in ir.links}
     sats_by_name = {s.sat_name: s for s in ir.satellites}
-    hub_tiers = {h.hub_name: h.key_tier for h in ir.hubs}
+    mounted_hubs, mounted_links, mounted_tiers, port_names = index_mounted_refs(
+        ir, mounted_contracts, logical_ports
+    )
+    hub_tiers: dict[str, KeyTierEnum] = {
+        **mounted_tiers,
+        **{h.hub_name: h.key_tier for h in ir.hubs},
+    }
 
     ref_graph: nx.MultiDiGraph = nx.MultiDiGraph()
     zone_graph: nx.MultiDiGraph = nx.MultiDiGraph()
     node_zones: dict[str, str] = {}
+    for m_ent in mounted_hubs | mounted_links | port_names:
+        zone_graph.add_node(m_ent, zone="Z2")
+        node_zones[m_ent] = "Z2"
+        if m_ent in mounted_hubs:
+            ref_graph.add_node(m_ent, kind="MOUNTED_HUB")
+        elif m_ent in mounted_links:
+            ref_graph.add_node(m_ent, kind="MOUNTED_LINK")
 
     for b in ir.bronze_tables:
         zone_graph.add_node(b.table_name, zone="Z0")
@@ -186,7 +209,7 @@ def check_v1_dag_rules(ir: CertifiedVaultIR) -> list[VerifierDiagnostic]:
         is_self_ref = lnk.link_kind in ("SAME_AS", "HIERARCHICAL")
 
         for part in lnk.participants:
-            if part.hub_name not in hubs_by_name:
+            if part.hub_name not in hubs_by_name and part.hub_name not in mounted_hubs:
                 kind_hint = "Link" if part.hub_name in links_by_name else "unknown entity"
                 diags.append(
                     v1_diag(
@@ -298,7 +321,12 @@ def check_v1_dag_rules(ir: CertifiedVaultIR) -> list[VerifierDiagnostic]:
                     f"Satellite {sat.sat_name} chains to Satellite {sat.parent_name}.",
                 )
             )
-        elif sat.parent_name not in hubs_by_name and sat.parent_name not in links_by_name:
+        elif (
+            sat.parent_name not in hubs_by_name
+            and sat.parent_name not in links_by_name
+            and sat.parent_name not in mounted_hubs
+            and sat.parent_name not in mounted_links
+        ):
             diags.append(
                 v1_diag(
                     "DV-STR-005",
@@ -328,24 +356,26 @@ def check_v1_dag_rules(ir: CertifiedVaultIR) -> list[VerifierDiagnostic]:
         if sat.sat_kind == "ESAT":
             parent_lnk = links_by_name.get(sat.parent_name)
             if parent_lnk is None:
-                diags.append(
-                    v1_diag(
-                        "DV-STR-007",
-                        "BLOCKER",
-                        sat.sat_name,
-                        f"ESAT {sat.sat_name} must attach to a Link, not {sat.parent_name}.",
-                    )
+                msg = (
+                    f"ESAT {sat.sat_name} cannot attach to mounted Link '{sat.parent_name}' "
+                    "without Link FK contract metadata."
+                    if sat.parent_name in mounted_links
+                    else f"ESAT {sat.sat_name} must attach to a Link, not {sat.parent_name}."
                 )
+                diags.append(v1_diag("DV-STR-007", "BLOCKER", sat.sat_name, msg))
             else:
                 parent_fks = {p.fk_col_name for p in parent_lnk.participants}
                 dk_set = set(sat.driving_keys)
                 if not dk_set or not (dk_set < parent_fks):
+                    bad = sorted(dk_set - parent_fks)
+                    inv = f" (invalid: {bad})" if bad else ""
                     diags.append(
                         v1_diag(
                             "DV-STR-007",
                             "BLOCKER",
                             sat.sat_name,
-                            f"ESAT {sat.sat_name} driving_keys must be strict subset of Link FKs.",
+                            f"ESAT {sat.sat_name} driving_keys={sorted(dk_set)}{inv} must be a "
+                            f"strict subset of Link FKs {sorted(parent_fks)}.",
                         )
                     )
 
@@ -436,6 +466,15 @@ def check_v1_dag_rules(ir: CertifiedVaultIR) -> list[VerifierDiagnostic]:
         for tgt in pb.target_satellites_or_links:
             if tgt in node_zones:
                 zone_graph.add_edge(tgt, pb.object_name)
+
+    for bv in ir.business_rule_sats:
+        zone_graph.add_node(bv.sat_name, zone=bv.zone_id)
+        node_zones[bv.sat_name] = bv.zone_id
+        if bv.parent_name in node_zones:
+            zone_graph.add_edge(bv.parent_name, bv.sat_name)
+        for inp in bv.inputs:
+            if inp.entity_name in node_zones:
+                zone_graph.add_edge(inp.entity_name, bv.sat_name)
 
     for mart in ir.information_marts:
         zone_graph.add_node(mart.view_name, zone=mart.zone_id)

@@ -6,8 +6,7 @@ Strictly Layer 2a: imports opendv.models, dialects, _ddl_common, _scalar_exprs, 
 from __future__ import annotations
 
 import inspect
-import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import cast
 
 from sqlglot import exp
@@ -25,9 +24,9 @@ from opendv.models.project import DbtSqlDialect
 from opendv.models.vault_ir import PredicateBranch, PredicateLeaf, PredicateNode
 from opendv.models.vault_ir_certified import CertifiedSatelliteSpec, CertifiedVaultIR
 from opendv.storage.dialects import SqlDialectProfile
+from opendv.storage.sql_compiler._dbt_ref_rewriter import rewrite_dbt_vault_refs
 from opendv.storage.sql_compiler._ddl_common import (
     jinja_str,
-    qualify_name,
 )
 from opendv.storage.sql_compiler._ddl_common import (
     quote_cols as _qc,
@@ -136,52 +135,22 @@ def bv_input_meta(
         return b.zone_id, b.parent_hk_col, bcols, None, True
     if (pb := next((x for x in ir.pit_bridges if x.object_name == ent), None)) is not None:
         return pb.zone_id, (pb.grain_cols[0] if pb.grain_cols else def_hk), [], None, False
-    z = "Z3" if ent.startswith(("sal_", "pit_", "brg_", "bv_sat_")) else "Z2"
-    return z, def_hk, [], None, not ent.startswith("esat_")
-
-
-def rewrite_dbt_vault_refs(
-    sql: str,
-    ir: CertifiedVaultIR,
-    aliases: Mapping[str, str],
-    dialect: DbtSqlDialect = "duckdb",
-) -> str:
-    """Rewrite qualified Z2/Z3 vault table references into dbt `{{ ref(...) }}` calls."""
-    cte_names: set[str] = {
-        m.group(1).strip('"`[]').lower()
-        for m in re.finditer(
-            r"(?:(?:\bWITH(?:\s+RECURSIVE)?)\s+|,\s*)([\"`\[]?[A-Za-z_][A-Za-z0-9_]*[\"`\]]?)\s+AS\s*\(",
-            sql,
-            flags=re.IGNORECASE,
-        )
-    }
-    ref_map: dict[str, str] = {}
-    for h in ir.hubs:
-        if not h.is_planned_concept and h.hub_name.lower() not in cte_names:
-            ref_map[qualify_name(h.zone_id, h.hub_name, aliases, dialect)] = h.hub_name
-    for lk in ir.links:
-        if lk.link_name.lower() not in cte_names:
-            ref_map[qualify_name(lk.zone_id, lk.link_name, aliases, dialect)] = lk.link_name
-    for s in ir.satellites:
-        if s.sat_name.lower() not in cte_names:
-            ref_map[qualify_name(s.zone_id, s.sat_name, aliases, dialect)] = s.sat_name
-    for pb in ir.pit_bridges:
-        if pb.object_name.lower() not in cte_names:
-            ref_map[qualify_name(pb.zone_id, pb.object_name, aliases, dialect)] = pb.object_name
-    for bv in ir.business_rule_sats:
-        if bv.sat_name.lower() not in cte_names:
-            ref_map[qualify_name(bv.zone_id, bv.sat_name, aliases, dialect)] = bv.sat_name
-    out = sql
-    for q_name, logical_name in sorted(ref_map.items(), key=lambda kv: len(kv[0]), reverse=True):
-        if q_name.lower() in cte_names:
-            continue
-        repl = f"{{{{ ref({jinja_str(logical_name)}) }}}}"
-        out = re.sub(
-            rf"(?<![A-Za-z0-9_\"\`\]]){re.escape(q_name)}(?![A-Za-z0-9_\"\`\[])",
-            repl.replace("\\", "\\\\"),
-            out,
-        )
-    return out
+    for lp in (
+        *ir.logical_ports,
+        *(
+            p
+            for mc in ir.mounted_contracts
+            for p in (
+                *mc.logical_ports,
+                *(mc.hub_contract.exported_ports if mc.hub_contract else ()),
+            )
+        ),
+    ):
+        if lp.port_view_name == ent:
+            pcols = [lp.parent_hk_col, *(f.name for f in lp.exposed_fields), "load_dts"]
+            return "Z3", lp.parent_hk_col, pcols, None, False
+    z = "Z3" if ent.startswith(("sal_", "pit_", "brg_", "bv_sat_", "vw_port_")) else "Z2"
+    return z, def_hk, [], None, not ent.startswith(("esat_", "vw_port_"))
 
 
 def build_dbt_esat_sql(

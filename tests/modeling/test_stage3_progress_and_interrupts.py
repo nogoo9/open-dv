@@ -33,6 +33,7 @@ from opendv.models.ontology import CanonicalBusinessConcept, ConceptTableBinding
 from opendv.models.policy import CegarPolicy, HarnessBudget
 from opendv.models.project_spi import RunStateRecord
 from opendv.models.sources import ColumnProfile, SourceProfile, TableProfile
+from tests.helpers import extract_prompt_json
 from opendv.models.vault_ir import (
     BusinessKeyPart,
     ColumnTriageEntry,
@@ -728,7 +729,7 @@ async def test_p3_v7_checkpoint_ordering_legacy_s605_and_s602_reentry(tmp_path: 
     assert any(e.event_type == "STAGE_UPDATE" and e.payload.get("stage_id") == "S6-02" for e in post_events)
     ship_reqs = [r for r in harness.requests if r.agent_id == "ship-vault"]
     assert len(ship_reqs) == 2
-    resume_prompt = json.loads(ship_reqs[1].prompt)
+    resume_prompt = extract_prompt_json(ship_reqs[1].prompt)
     assert resume_prompt["hold_answers"] == {"q-v7-order": "opt_keep"} and resume_prompt["resolved_dedup_keys"]
 
 
@@ -760,7 +761,7 @@ async def test_p3_prompt_hold_resolution_rule_and_decision_overflow_cap() -> Non
             updated_at=ts,
         )
 
-    prompt_json = json.loads(
+    prompt_json = extract_prompt_json(
         build_ship_vault_prompt(
             project_id="proj-s3-clean",
             wave_number=1,

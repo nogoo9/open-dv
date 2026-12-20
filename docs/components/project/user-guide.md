@@ -29,12 +29,12 @@ Open-DV separates **durable project history** from **disposable runtime executio
 flowchart LR
     CALLER["CLI / Web UI / REST (:8420) / MCP"] --> SVC["OpenDVService &amp; Bundles"]
     SVC --> PS["ProjectService<br/>(Locks + Wave Lifecycle + Epoch Fencing)"]
-    PS -->|"Durable (project.sqlite)"| DB1[".opendv/projects/&lt;id&gt;/project.sqlite<br/>projects, waves, pins, sources, artifacts"]
-    PS -->|"Volatile (runtime.sqlite)"| DB2[".opendv/.runtime/runtime.sqlite<br/>leases, SSE run events, target outputs"]
+    PS -->|"Durable (project.sqlite, 7 tables)"| DB1[".opendv/projects/&lt;id&gt;/project.sqlite<br/>projects, waves, pins, sources, artifacts, entity_blobs, entity_lookup"]
+    PS -->|"Volatile (runtime.sqlite, 9 tables)"| DB2[".opendv/.runtime/runtime.sqlite<br/>leases, SSE run events, shard_synthesis_cache, target outputs"]
 ```
 
-- **Durable per-project database (`.opendv/projects/<id>/project.sqlite`):** Stores project head pointers (`open_wave_id`, `latest_sealed_wave_id`, `active_ontology_rev_id`, `active_vault_ir_rev_id`), ordered waves (`OPEN` -> `SEALED`), source attachments (`sources/<source_id>/<rev>/`), and `23` closed `core.*` artifact kinds (`core.ontology`, `core.vault_ir`, `core.evolution_lock`, `core.project_glossary`, `core.modeling_decision`, etc.).
-- **Volatile runtime workspace (`.opendv/.runtime/`):** Stores short-lived execution leases, run control signals, SSE logs (pruned past `10,000` rows/run), proving caches, Stage 3 draft previews, and disposable Stage-4 compiled SQL/dbt/Parquet target folders.
+- **Durable per-project database (`.opendv/projects/<id>/project.sqlite`, `7` tables):** Stores project head pointers (`open_wave_id`, `latest_sealed_wave_id`, `active_ontology_rev_id`, `active_vault_ir_rev_id`), ordered waves (`OPEN` -> `SEALED`), source attachments (`sources/<source_id>/<rev>/`), `25` closed `core.*` artifact kinds (`core.ontology`, `core.vault_ir`, `core.evolution_lock`, `core.project_glossary`, `core.modeling_decision`, `core.conformance_snapshot`, `core.mounted_contract`, etc.), and content-addressed RFC 8785 JCS `entity_blobs` + `entity_lookup` (`O(Δ)` storage across waves).
+- **Volatile runtime workspace (`.opendv/.runtime/`, `9` tables):** Stores short-lived execution leases, run control signals, SSE logs (pruned past `10,000` rows/run while keeping milestone `STAGE_UPDATE` transitions), proving caches, compact `ir_sha256` draft previews (`run_draft_previews`), Stage-3 `shard_synthesis_cache`, and disposable Stage-4 compiled SQL/dbt/Parquet target folders.
 
 ---
 
@@ -145,7 +145,7 @@ finally:
 | **Unified CLI** | `uv run opendv project ...`, `vault ...`, `storage ...` | Terminal & CI automation (works in-process or remotely via `--api-url http://127.0.0.1:8420`). |
 | **FastAPI REST (`:8420`)** | `/api/v1/projects/{id}/...` | `waves`, `waves/{wid}/seal`, `leases`, `verify`, streaming `bundle`, `storage/targets/{tid}/{files,file,bundle}`. |
 | **Unified Stdio MCP** | `uv run opendv mcp serve` | Connecting external AI coding assistants via `--profile` x `--capability` + `opendv://` resources. |
-| **Python API** | `OpenDVService` / `ProjectService` | Embedded backend automation via `ProjectStore` (`13` methods) and `RuntimeCoordinationStore` (`22` methods, `PRAGMA user_version = 4`). |
+| **Python API** | `OpenDVService` / `ProjectService` | Embedded backend automation via `ProjectStore` (`13` methods) and `RuntimeCoordinationStore` (`27` methods, `PRAGMA user_version = 6`). |
 
 ---
 
@@ -157,11 +157,12 @@ finally:
 | :--- | :--- | :--- |
 | `project init` | `--project ID`, `--namespace NS`, `--domain-mode fibo\|glossary\|arbitrary`, `--starter-pack\|--workspace-seed\|--baseline` | Creates `.opendv/projects/<id>/project.sqlite` with an initial `OPEN` `wave-1`. |
 | `project settings set` | `--project ID`, `--harness-provider`, `--cegar-policy`, `--v7-critic-tier`, `--dbt-sql-dialect`, `--discovery-mode`, `--max-turns`, `--max-tokens`, `--timeout-seconds`, `--model-override`, `--pref KEY=VAL`, `--hints-file\|--hints-text`, `--proving-sample-rows N`, `--real-row-proving/--no-real-row-proving` | Atomically updates execution, modeling (`ModelingPreferences`), hints (`<= 1,500` tokens), and Step-2/3 proving flags. Modeling edits clear open-wave certification until re-verified. |
-| `project verify` | `--project ID` | Runs SQLite integrity checks (`PRAGMA quick_check`, `foreign_key_check`), wave invariants, JCS digest checks, and attachment SHA-256 verification. |
+| `project verify` | `--project ID` | Runs SQLite integrity checks (`PRAGMA quick_check`, `foreign_key_check`), wave invariants, streaming Merkle JCS leaf/manifest SHA-256 verification across `entity_blobs`, and attachment SHA-256 checks. |
 | `project delete` | `--project ID`, `[--allow-corrupt]` | Rejects active leases (`409 PROJECT_JOB_ACTIVE`), quarantines to `.trash-<uuid>`, and purges `.runtime/` state. `--allow-corrupt` recovers missing/corrupt DBs. |
 | `project wave list\|show\|seal` | `--project ID`, `[--wave WAVE_ID]` | Inspects wave history/pins or explicitly seals a `CERTIFIED` `OPEN` wave (`409 REVISION_CONFLICT` on input drift). |
 | `project lease list\|release` | `--project ID`, `--lease-key KEY`, `[--reason TEXT]` | Lists live leases or force-releases a stalled lease after a worker crash (`core.audit_log`). |
-| `project export\|import` | `--project ID --out ZIP [--full-demo]` / `BUNDLE_ZIP [--conflict fail\|rename\|replace]` | Streams `.opendv.zip` v2 bundles (`64 KB` chunks) with SHA-256 verification and zip-slip/zip-bomb guards. |
+| `project mount {add,list,upgrade,diff}` | `--project ID`, `--role`, `--contract-file\|--from-bundle`, `[--registry-path]`, `[--entity]` | Pins, inspects, diffs, and upgrades immutable `PublishedDomainContract` mounts (`core.mounted_contract`; see [`docs/components/conformance/user-guide.md`](../conformance/user-guide.md)). |
+| `project export\|import` | `--project ID --out ZIP [--full-demo]` / `BUNDLE_ZIP [--conflict fail\|rename\|replace]` | Streams `.opendv.zip` v2 bundles via 2-pass `O(1)`-RAM verification (`<= 32 MiB` heap, `<= 64` `artifacts/blobs/*.jsonl` shards, `MAX_STREAMED_JSONL_BYTES = 1024 MiB`, `64 KB` chunks) with SHA-256 verification and zip-slip/zip-bomb guards (`--conflict rename` rewrites `project_id` on manifest headers without re-hashing `entity_blobs`). |
 
 ### 4.2 How `--wave` Targeting & Lazy Wave `N+1` Work
 
@@ -183,22 +184,23 @@ Default is fail-closed least privilege (`--profile project --capability read_onl
 # Safe read-only inspector (no project pinned -> 10 state tools + opendv:// resources)
 uv run opendv mcp serve --transport stdio --profile state --capability read_only
 
-# Full steward session (project + state + parsing = 36 active tools)
+# Full steward session (project + state + parsing = 49 active tools without --allow-root, 52 with --allow-root)
 uv run opendv mcp serve --transport stdio --profile all --capability steward_full --project am_demo --allow-root data/public_am
 ```
 
 | `--profile` | `--project` Rule | `read_only` | `agent_stage` | `steward_full` |
 | :--- | :--- | :---: | :---: | :---: |
-| `project` | Required | `9` tools | `13` tools | `17` tools |
+| `project` | Required | `17` tools | `26` tools | `30` tools |
 | `state` | Optional (`project_list` omitted when set) | `10` (`9` pinned) | `10` (`9` pinned) | `17` (`16` pinned) |
 | `parsing` | Forbidden (`SYNTAX_INVALID_ARGUMENT`) | `6` tools (`MODEL_EGRESS`) | `6` tools (`MODEL_EGRESS`) | `6` tools (`--allow-unredacted` allowed) |
-| `all` | Required | `21` active tools | `25` active tools | **`36` active tools** |
+| `analysis` | Forbidden (`SYNTAX_INVALID_ARGUMENT`) | `3` tools | Forbidden (`CAPABILITY_DENIED`) | Forbidden (`CAPABILITY_DENIED`) |
+| `all` | Required (`--allow-root` adds `3`) | `29` (`32` w/ `--allow-root`) | `38` (`41` w/ `--allow-root`) | **`49` (`52` w/ `--allow-root`)** |
 
-- **`read_only`:** Reads/validates/verifies, runs bounded `storage_query`, exposes `6` redacted parsing tools and `opendv://` resources.
-- **`agent_stage`:** Adds `concept_memory_update`, `ontology_construct`, `vault_build` (without sealing), and `storage_compile`. Raw `artifact_put` stays blocked (`403 CAPABILITY_DENIED`).
+- **`read_only`:** Reads/validates/verifies (`registry_status`, `registry_verify`, `project_mount_list`, `project_mount_diff`, `vault_explain_scope`, `vault_score`, `vault_constraints`, `vault_simulate`), runs bounded `storage_query`, exposes `6` redacted parsing tools and `opendv://` resources.
+- **`agent_stage`:** Adds `concept_memory_update`, `ontology_construct`, `vault_build` (without sealing), `storage_compile`, `vault_brief`, `registry_init`, `registry_propose`, `project_mount_add`, and `project_mount_upgrade`. Raw `artifact_put` stays blocked (`403 CAPABILITY_DENIED`).
 - **`steward_full`:** Unlocks all lifecycle/state writes (`seal=True`, `artifact_put`, `wave_seal`, `lease_release`, `project_init`/`delete`/`import`, `settings_patch`) while still enforcing `WAVE_SEALED`, CAS, leases, and PII guards.
 
-### 5.2 Closed `ArtifactKind` Policies (`23` `core.*` Kinds)
+### 5.2 Closed `ArtifactKind` Policies (`25` `core.*` Kinds)
 
 | `ArtifactKind` | Scope | Mutability | Binary? | Export Policy | Sealed Wave Policy |
 | :--- | :--- | :--- | :---: | :--- | :--- |
@@ -216,6 +218,7 @@ uv run opendv mcp serve --transport stdio --profile all --capability steward_ful
 | `core.target_config`, `core.audit_log` | `project` | `mutable` / `append_only` | `False` | `core_project_state` | `append_only` |
 | `core.ocr_receipt`, `core.mcp_receipt` | `source` / `run` | `append_only` | `False` | `core_project_state` | `append_only` |
 | `core.modeling_decision` | `project` | `mutable` | `False` | `core_project_state` | `freeze` |
+| `core.conformance_snapshot`, `core.mounted_contract` | `wave` | `immutable` | `False` | `core_project_state` | `freeze` |
 
 ### 5.3 Stage 1 Ingestion Queue, Concurrency & Local OCR Settings
 

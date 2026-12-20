@@ -314,7 +314,7 @@ def test_pyproject_wheel_packaging_configuration() -> None:
     assert "src/opendv/grounding/providers/fibo/fibo_calibration.json" in artifacts
     assert "src/opendv/grounding/providers/glossary/example_glossary.yaml" in artifacts
     assert wheel_cfg["force-include"]["schemas/v2"] == "opendv/schemas/v2"
-    assert len(PUBLIC_SKILL_NAMES) == 7
+    assert len(PUBLIC_SKILL_NAMES) == 8
     for public_skill in PUBLIC_SKILL_NAMES:
         src_rel = f".agents/skills/{public_skill}"
         assert wheel_cfg["force-include"][src_rel] == f"opendv/skills/{public_skill}"

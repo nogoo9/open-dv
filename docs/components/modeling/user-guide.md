@@ -25,8 +25,8 @@ After certification in Stage 3 (`Vault Model & Proof` / Step 6), Stage 4 (`Compi
 ```mermaid
 flowchart LR
     PROF["Profiled Tables + Ontology<br/>(PII-tokenized rows + PK/FK overlaps)"] --> MODE{"Choose Mode"}
-    MODE -->|"Mode 1: External Agent / CI<br/>opendv model verify"| VER["Deterministic Rewrite (L1)<br/>+ Gates V1-V6b + DuckDB Prover"]
-    MODE -->|"Mode 2: Autonomous Engine<br/>opendv vault build / model run"| CEGAR["@ship-vault CEGAR Loop<br/>+ L1 + V1-V6b + V7 Semantic + V8 Horizon"]
+    MODE -->|"Mode 1: External Agent / CI<br/>opendv model verify"| VER["Deterministic Rewrite (L1)<br/>+ Gates V1-V6b + Micro-Batched DuckDB"]
+    MODE -->|"Mode 2: Autonomous Engine<br/>opendv vault build / model run"| CEGAR["Two-Phase Stage 3 (3A Z2 Shards + Delta Overlay -> 3B Steiner Z3)<br/>+ Prefix Cache + Micro-Batched V6 + Parallel V7/V8"]
     VER -->|"exit 0: CERTIFIED_FAST"| IR["CertifiedVaultIR + EvolutionLockSpec<br/>(5 Zones Z0-Z4)"]
     CEGAR -->|"exit 0: CERTIFIED"| IR
     IR --> STEP7["Stage 4 (Step 7): opendv storage compile | export<br/>(11 SQL / dbt / Iceberg / Parquet Targets)"]
@@ -85,8 +85,10 @@ uv run opendv --json vault waive \
   --entity hub_legacy_item \
   --rationale "Upstream legacy feed exposes only integer surrogate key with no natural business key."
 
-# 3. Run autonomous CEGAR modeling (`balanced` policy runs L1 + V1-V6b + V7 + V8)
+# 3. Preview delta vs. full-rebuild scope, then run autonomous CEGAR modeling (`balanced` policy)
+uv run opendv --json vault build --project am_demo --explain-scope
 uv run opendv --json vault build --project am_demo --policy balanced --wait
+# To bypass Wave-N delta overlay and recompute all shards from scratch: --full-rebuild
 
 # 4. If status == HOLD_CHECKPOINTED (exit 5), inspect open questions & answer
 uv run opendv --json vault status --project am_demo --holds-only
@@ -115,7 +117,8 @@ uv run opendv --json project wave seal --project am_demo
 uv run opendv storage export --project am_demo --target duckdb_local --out ./out_ddl
 ```
 
-- **Stage 3 Live Visibility, Draft Preview & Decisions:** Managed runs emit live `ModelingProgressPayload` telemetry over `/events` (phase, active stage, attempt counts, defect energy), store transient read-only candidate IR previews in `.runtime/runtime.sqlite` (`run_draft_previews`, `GET /api/v1/projects/{id}/runs/{rid}/preview` during `RUNNING`), pause via generalized interrupts (`interrupt_id`, `resume_payload`), and replay active `core.modeling_decision` directives (`opendv vault decisions {list,create,revise,revoke}`) into subsequent runs with stale-certification rebuild cues in the Decisions tab.
+- **Stage 3 Live Visibility, Draft Preview & Decisions:** Managed runs emit unthrottled milestone `STAGE_UPDATE` telemetry alongside coalesced shard progress (`ModelingProgressPayload` over `/events`), store compact `ir_sha256` draft previews in `.runtime/runtime.sqlite` (`run_draft_previews`, `GET /api/v1/projects/{id}/runs/{rid}/preview` during `RUNNING`), cache completed Stage-3A shards in `shard_synthesis_cache`, pause via generalized interrupts (`interrupt_id`, `resume_payload`), and replay entity-prioritized `core.modeling_decision` directives (`opendv vault decisions {list,create,revise,revoke}`) into subsequent runs with stale-certification rebuild cues in the Decisions tab.
+- **Two-Phase Stage 3 (`Stage 3A -> Stage 3B`) & Delta Overlay:** Wide catalogs (`> 40` tables / `> 150` cols) run `Stage 3A` 1-hop Raw Vault shards behind runner semaphores (`<= 12` SDK / `<= 3` CLI + `HTTP 429` backoff) with static leading-prefix prompt caching, run `L1` codemods on dirty Wave-`N+1` slices spliced over clean prior entities via `overlay_delta_onto_prior_ir()` (`DeltaSynthesisPlan`), and trigger `Stage 3B` (`K=3` Steiner subgraphs `<= 40` entities over `Z2EntitySkeleton`) only when `mounted_contracts`, `CompetencyQuestionSpec`s, or Zone-3 rules/PITs/Bridges exist.
 
 ---
 
@@ -179,47 +182,105 @@ Minimal `draft.json` (`DraftVaultIR` fragment — remember Hubs keep `"attribute
 
 ```json
 {
-  "schema_version": "2.0",
+  "ir_version": "2.0",
+  "project_id": "stateless",
+  "ontology_version": "1.0.0",
   "wave_number": 1,
   "hubs": [
     {
-      "name": "hub_customer",
-      "concept_name": "Customer",
-      "business_keys": ["cust_id"],
+      "hub_name": "hub_customer",
       "key_tier": "TIER_2_ENTERPRISE_SOR",
-      "bkcc_prefix": "enterprise",
-      "col_mappings": {"erp:erp_customers": {"cust_id": "cust_id"}},
+      "business_keys": [
+        {
+          "table_id": "src_1_erp_customers:erp_customers",
+          "col_name": "cust_id",
+          "source_id": "src_1_erp_customers",
+          "key_tier": "TIER_2_ENTERPRISE_SOR",
+          "bkcc_value": "ENTERPRISE",
+          "canonical_col_name": "cust_id"
+        }
+      ],
+      "source_bindings": [
+        {
+          "source_id": "src_1_erp_customers",
+          "table_id": "src_1_erp_customers:erp_customers",
+          "col_mappings": {
+            "cust_id": "cust_id"
+          }
+        }
+      ],
       "attributes": [],
-      "survivorship_priority": ["erp", "crm"]
+      "survivorship_priority": ["src_1_erp_customers"]
     }
   ],
   "links": [],
   "satellites": [
     {
-      "name": "sat_customer_erp",
-      "parent_entity": "hub_customer",
+      "sat_name": "sat_customer_erp",
       "sat_kind": "STANDARD",
-      "source_id": "erp",
-      "table_id": "erp:erp_customers",
+      "parent_name": "hub_customer",
+      "source_bindings": [
+        {
+          "source_id": "src_1_erp_customers",
+          "table_id": "src_1_erp_customers:erp_customers",
+          "col_mappings": {
+            "legal_name": "legal_name"
+          }
+        }
+      ],
       "attributes": [
-        {"name": "legal_name", "source_col": "legal_name", "logical_type": {"kind": "StringType"}}
+        {
+          "name": "legal_name",
+          "logical_type": "UTF8_STRING",
+          "nullable": false,
+          "is_pii": false
+        }
       ]
     },
     {
-      "name": "sat_customer_erp_pii",
-      "parent_entity": "hub_customer",
+      "sat_name": "sat_customer_erp_pii",
       "sat_kind": "PII",
-      "source_id": "erp",
-      "table_id": "erp:erp_customers",
+      "parent_name": "hub_customer",
+      "source_bindings": [
+        {
+          "source_id": "src_1_erp_customers",
+          "table_id": "src_1_erp_customers:erp_customers",
+          "col_mappings": {
+            "email": "email"
+          }
+        }
+      ],
       "attributes": [
-        {"name": "email", "source_col": "email", "logical_type": {"kind": "StringType"}, "is_pii": true}
+        {
+          "name": "email",
+          "logical_type": "UTF8_STRING",
+          "nullable": true,
+          "is_pii": true,
+          "classification_tag": "EMAIL"
+        }
       ]
     }
   ],
+  "bridges": [],
   "column_triage": [
-    {"table_id": "erp:erp_customers", "col_name": "cust_id", "disposition": "HUB_BK"},
-    {"table_id": "erp:erp_customers", "col_name": "legal_name", "disposition": "SATELLITE_ATTR"},
-    {"table_id": "erp:erp_customers", "col_name": "email", "disposition": "PII_ISOLATION"}
+    {
+      "table_id": "src_1_erp_customers:erp_customers",
+      "col_name": "cust_id",
+      "disposition": "MODELED",
+      "target_ref": "hub_customer"
+    },
+    {
+      "table_id": "src_1_erp_customers:erp_customers",
+      "col_name": "legal_name",
+      "disposition": "MODELED",
+      "target_ref": "sat_customer_erp"
+    },
+    {
+      "table_id": "src_1_erp_customers:erp_customers",
+      "col_name": "email",
+      "disposition": "MODELED",
+      "target_ref": "sat_customer_erp_pii"
+    }
   ]
 }
 ```
@@ -267,7 +328,7 @@ def run_mode1_example(manifest_path: Path, draft: DraftVaultIR, ontology: GraphA
 | **`symbolic_only`** | `0` | Off | Off | Advisory only | Yes | `CERTIFIED_FAST` |
 | **`fast`** | `2` | Off | On demand | Advisory only | Yes | `CERTIFIED_FAST` |
 | **`balanced`** *(default)* | `4` | Floor `90` (`FRONTIER_CRITIC`) | `auto` | `DV-AP-001`, `003`, `009`, `010`, `011` | Yes | `CERTIFIED` |
-| **`strict`** | `6` | Floor `95` (locked) | `auto` | All `17` (`ONT-AP-001..005`, `DV-AP-001..012`) | `disabled_v6b_blocks` forbidden | `CERTIFIED` |
+| **`strict`** | `6` | Floor `95` (locked) | `auto` | All `18` (`ONT-AP-001..006`, `DV-AP-001..012`) | `disabled_v6b_blocks` forbidden | `CERTIFIED` |
 
 ### 5.2 Tier-1 `ModelingPreferences` Switches
 
@@ -292,7 +353,8 @@ In Mode 2 (`model run` / `vault build`), supply plain-English modeling hints (`<
   When a `GraphAOntology` is supplied, `verifier/_v1b_{ontology_alignment,tier_temporal}.py` validates Graph A -> Graph C fidelity under `gate="V1"`, including non-waivable `DV-STR-021` (`is_pii=True` / `PII_ISOLATION` enforcement), key-authority alignment (`DV-STR-022`), and temporal/user-excluded columns (`DV-STR-023`). Across sealed waves, `models/evolution_lock.py` + `verifier/_v5_lock_specs.py` enforce Hub/Link/Satellite grain and column-type locks, while `Alg A.9a` emits `EVO-03` diagnostics whenever a Wave-N+1 type change is not lossless widening.
 - **M-MAD Multi-Critic Panel (`V7` / `V6b` Firewall & `>80`-Entity Partitioning):**
   Mode-2 `Gate V7` evaluates structured `SemanticCriticSubscores` with deterministic floor gating (`MMAD_MIN_AXIS_FLOOR = 70`, `MMAD_PRIVACY_AXIS_FLOOR = 85`, `MMAD_AXIS_HEADLINE_SLACK = 15`), enforces a deterministic `V6b` agent waiver firewall (`_waiver_rubric.py` requiring `>= 30` non-whitespace chars & `>= 4` distinct words referencing grounded facts), anonymizes `cross_provider_critics` payloads (`_mmad_critics.py`), and partitions schemas exceeding `80` core entities into 1-hop Hub clusters (`_critic_partitioner.py`).
-- **Hardened `:memory:` `DuckDBProver` (`_digest_ri_prover.py`, `_bitemporal_probes.py`, `_cq_sql_prover.py`, `_metamorphic_probes.py`):**
+- **Hardened Micro-Batched `:memory:` `DuckDBProver` (`_micro_batch.py`, `_digest_ri_prover.py`, `_bitemporal_probes.py`, `_cq_sql_prover.py`, `_metamorphic_probes.py`):**
+  - **Micro-Batched Slicing & `ProvingRowStorePort`:** Partitions `> 200`-table catalogs and God-Hub stars into `<= 200`-table `Z1 -> Z2` and rule/CQ-pruned `Z2 -> Z3 -> Z4 + CQ` DuckDB batches (`<= 1 GiB` RAM) with in-memory `SqlAstVerifier` caching and lazy sample loading through `ProvingRowStorePort`.
   - **Pass-1 Seeding & `>5,000`-Row Salted RI:** Seeds cross-keyspace Hubs from `PkContainmentOverlap` edges and verifies referential integrity on truncated `>5,000`-row parent Hubs via salted `target_key_digests` (`_digest_ri_prover.py`).
   - **Retroactive Bitemporal Restatements & Dirty-Bronze Parity:** Probes forward, retroactive late-arrival, and same-`applied_dts` restatements (`DV-DYN-008` true-delta `hash_diff`, `DV-DYN-015` PIT/bitemporal resolution), dirty-Bronze BK canonicalization (`_dirty_probes.py`), and composite `mas_*` `CDK` uniqueness hints.
   - **`CQ2SQL` & Metamorphic Probes (`MR-1..MR-3`):** Executes `CompetencyQuestionSpec` queries against live DuckDB schemas with Cartesian fan-out detection (`_cq_sql_prover.py`) and checks batch/permutation (`MR-1`), idempotent append (`MR-2`), and attribute-order (`MR-3`) invariance (`_metamorphic_probes.py`).

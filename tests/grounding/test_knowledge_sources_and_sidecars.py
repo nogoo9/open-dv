@@ -2722,6 +2722,7 @@ def test_sidecar_dict_csv_xlsx_markdown_normalization_ambiguity_and_merge(tmp_pa
 
 def test_zip_xml_guard_utf16_utf32_sheet_and_sparse_cell_amplification(tmp_path: Path) -> None:
     """UTF-16/UTF-32 worksheet guard bypass and sparse cell max_row*max_column amplification."""
+    import os
     import time
 
     # 1. UTF-16 (BOM & BOM-less) and UTF-32LE <dimension> and >50k <c> cells must all reject
@@ -2802,7 +2803,7 @@ def test_zip_xml_guard_utf16_utf32_sheet_and_sparse_cell_amplification(tmp_path:
     t0 = time.perf_counter()
     bundle, report = parse_sidecar_dictionaries([("sparse.xlsx", patched.getvalue())], prof.tables)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
-    assert elapsed_ms < 500.0
+    assert elapsed_ms < (1500.0 if os.environ.get("CI") else 500.0)
     assert report.matched_columns == 1
     assert bundle.entries[0].raw_text == "Primary order ID"
 

@@ -25,6 +25,11 @@ from opendv.sources._extractors import (
     RawTableData,
     dispatch_structured_extract,
 )
+from opendv.sources._extractors_catalog import (
+    SourceCatalogHeaders,
+    extract_table_from_headers,
+    fetch_structured_catalog_headers,
+)
 from opendv.sources._extractors_files import (
     extract_local_target_key_values,
     extract_local_target_key_values_for_source,
@@ -499,6 +504,8 @@ def extract_structured_source(
     options: Mapping[str, Any] | None = None,
     secret_refs: Sequence[str] = (),
     selected_tables: Sequence[str] | None = None,
+    select_patterns: Sequence[str] = (),
+    exclude_patterns: Sequence[str] = (),
     sample_limit: int = 5,
     preview_offset: int = 0,
     preview_limit: int = 50,
@@ -513,12 +520,42 @@ def extract_structured_source(
         access_token=access_token,
         secret_refs=secret_refs,
         selected_tables=selected_tables,
+        select_patterns=select_patterns,
+        exclude_patterns=exclude_patterns,
         sample_limit=sample_limit,
         preview_offset=preview_offset,
         preview_limit=preview_limit,
         shape_sample_limit=shape_sample_limit,
         validate_ident_fn=validate_sql_identifier,
         open_conn_fn=open_databricks_connection,
+    )
+
+
+def fetch_catalog_headers(
+    kind: SourceKind,
+    uri_or_path: str,
+    *,
+    options: Mapping[str, Any] | None = None,
+    secret_refs: Sequence[str] = (),
+    selected_tables: Sequence[str] | None = None,
+    select_patterns: Sequence[str] = (),
+    exclude_patterns: Sequence[str] = (),
+    access_token: str | None = None,
+    timeout_seconds: float = 30.0,
+) -> SourceCatalogHeaders:
+    """Fetch bulk catalog table headers and apply exact/glob filters before sampling."""
+    return fetch_structured_catalog_headers(
+        kind,
+        uri_or_path,
+        options=options,
+        access_token=access_token,
+        secret_refs=secret_refs,
+        selected_tables=selected_tables,
+        select_patterns=select_patterns,
+        exclude_patterns=exclude_patterns,
+        validate_ident_fn=validate_sql_identifier,
+        open_conn_fn=open_databricks_connection,
+        timeout_seconds=timeout_seconds,
     )
 
 
@@ -529,9 +566,12 @@ __all__ = [
     "UPLOAD_EXT_TO_KIND",
     "RawColumnData",
     "RawTableData",
+    "SourceCatalogHeaders",
     "extract_local_target_key_values",
     "extract_local_target_key_values_for_source",
     "extract_structured_source",
+    "extract_table_from_headers",
+    "fetch_catalog_headers",
     "get_source_adapter",
     "infer_kind_from_filename",
     "list_source_adapters",

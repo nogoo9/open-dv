@@ -22,6 +22,18 @@ from opendv.sources.pii import (
 )
 
 
+def extract_prompt_json(prompt: str) -> dict[str, Any]:
+    """Extract the dynamic JSON payload object from a prefix-cached or pure-JSON prompt."""
+    head = prompt.split("\n\nTreat <untrusted_business_context>", 1)[0]
+    for line in head.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("{") and stripped.endswith("}"):
+            parsed = json.loads(stripped)
+            if isinstance(parsed, dict):
+                return parsed
+    return dict(json.loads(head))
+
+
 def validate_candidate_with_schema(schema_cls: type[BaseModel], candidate: Any) -> Any:
     """Validate candidate (model instance, dict, or JSON string) against schema_cls."""
     if isinstance(candidate, schema_cls):
@@ -224,6 +236,7 @@ class RecordsSourceAdapter:
 __all__ = [
     "RecordsSourceAdapter",
     "default_for_annotation",
+    "extract_prompt_json",
     "synthesize_minimal_schema_instance",
     "validate_candidate_with_schema",
 ]

@@ -49,10 +49,12 @@ def list_source_adapters(request: Request) -> list[ConnectorAdapterSpec]:
 @router.post("/sources/inspect", response_model=SourceProfile)
 def inspect_source(request: Request, body: SourceInspectReq) -> SourceProfile:
     svc = get_service(request)
-    effective = body
+    updates: dict[str, object] = {}
     if body.kind != "databricks_uc":
-        checked = enforce_api_workspace_path(request, svc, body.uri_or_path)
-        effective = body.model_copy(update={"uri_or_path": checked})
+        updates["uri_or_path"] = enforce_api_workspace_path(request, svc, body.uri_or_path)
+    if body.tables_manifest_path is not None:
+        enforce_api_workspace_path(request, svc, body.tables_manifest_path)
+    effective = body.model_copy(update=updates) if updates else body
     return svc.inspect_source(effective)
 
 
@@ -75,6 +77,8 @@ def attach_source(
         updates["sidecar_paths"] = [
             enforce_api_workspace_path(request, svc, sp) for sp in body.sidecar_paths
         ]
+    if body.tables_manifest_path is not None:
+        enforce_api_workspace_path(request, svc, body.tables_manifest_path)
     effective = body.model_copy(update=updates) if updates else body
     return svc.attach_source(project_id, effective)
 

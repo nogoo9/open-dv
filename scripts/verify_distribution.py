@@ -345,8 +345,8 @@ def _run_wheel_smoke_test(wheel_path: Path) -> None:
 
         skills_resp = _run_cli_json(opendv_exe, ["skills", "list"], cwd=work_dir, env=env)
         skills_data = skills_resp.get("data")
-        if not isinstance(skills_data, list) or len(skills_data) != 7:
-            raise AssertionError(f"Expected 7 skills from wheel CLI, got {skills_data!r}")
+        if not isinstance(skills_data, list) or len(skills_data) != 8:
+            raise AssertionError(f"Expected 8 skills from wheel CLI, got {skills_data!r}")
 
         prefs_resp = _run_cli_json(
             opendv_exe,

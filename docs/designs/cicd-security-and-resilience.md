@@ -1,7 +1,7 @@
 # CI/CD Security Hardening, Supply-Chain Integrity & Resilient Release Pipeline
 
 *   **Author:** Eterna2
-*   **Status:** Approved
+*   **Status:** Implemented
 *   **Date:** 2026-12-11
 
 ## Overview
@@ -12,7 +12,7 @@ This design hardens the CI/CD workflows and GitHub repository controls against a
 
 **Proposed solution:**
 1. Clear the 5 `happy-dom` Dependabot alerts and all 6 CodeQL alerts on `main` (2 already fixed on `release/v2.1.0`; 4 remaining in `pack_loader.py`), removing `.github/codeql/`.
-2. Enforce fail-closed local SARIF gating, 40-char SHA-pinned Actions, locked `pip-audit` and `twine` in `pyproject.toml`, tag-scoped Semgrep outage handling, production runtime CVE audits, and grouped weekly Dependabot updates with a 7-day cooldown.
+2. Enforce fail-closed local SARIF gating, 40-char SHA-pinned Actions, locked `pip-audit` and `twine` in `pyproject.toml`, tag-scoped Semgrep outage handling, production runtime CVE audits, and grouped monthly Dependabot updates with a 7-day cooldown.
 3. Unify distribution verification (`scripts/verify_distribution.py`), post-approval PyPI digest parity checks, SLSA build provenance (`actions/attest-build-provenance`), and `publish-pypi -> publish-release` ordering behind manual `pypi` approval and immutable stable tags.
 4. Require `CI Gate`, `CodeQL Gate`, and `Build, Test & Verify Website` on `main`, and speed up CI via `[main]`-scoped push triggers, PR concurrency cancellation, explicit job timeouts, combined per-OS `package-and-e2e`, and 4-way dual-OS file-level `pytest` sharding (`scripts/run_pytest_shard.py`).
 
@@ -44,7 +44,7 @@ The current CI/CD setup leaves concrete enforcement, supply-chain, and operation
     *   Require `CI Gate`, `CodeQL Gate`, and `Build, Test & Verify Website` status checks on `main` ruleset `default`.
     *   Lock stable `vX.Y.Z` tags against deletion and force-updates via a GitHub Tag Ruleset (excluding prereleases).
     *   Pin all third-party GitHub Actions to 40-char commit SHAs (`codeql-action@v4`, Node 24-compatible SHAs) and set `persist-credentials: false` on all `actions/checkout` steps.
-    *   Pin `uv` and `semgrep` versions, lock `pip-audit` and `twine` in `pyproject.toml` `[dependency-groups].dev` (`uv.lock`), block CI/releases on unwaived production runtime CVEs (`pip-audit --no-deps --strict` for Python; `bun audit --prod --audit-level=high` for web), and enable weekly grouped Dependabot (`uv`, `bun`, `github-actions`) with a 7-day version-update cooldown.
+    *   Pin `uv` and `semgrep` versions, lock `pip-audit` and `twine` in `pyproject.toml` `[dependency-groups].dev` (`uv.lock`), block CI/releases on unwaived production runtime CVEs (`pip-audit --no-deps --strict` for Python; `bun audit --prod --audit-level=high` for web), and enable monthly grouped Dependabot (`uv`, `bun`, `github-actions`) with a 7-day version-update cooldown.
 *   **Faster, resilient CI with zero test reduction:** Preserve all 1,420 non-live Python tests (0-skip gate per shard) and dual-OS Web Workbench Playwright E2E. Target ~2–3 minutes for Ubuntu (`ubuntu-latest`) `static-gate` feedback and ~12–16 minutes for dual-OS wall-clock CI (targeting ~12–16 minutes on Windows, pending first-run shard timing verification) via file-level deterministic `pytest` sharding (`scripts/run_pytest_shard.py`), `[main]`-only push triggers on `ci.yml`, PR concurrency cancellation, explicit `timeout-minutes` on every non-reusable job (excluding `uses:` caller jobs), `"release/**"` PR triggers, and Playwright failure trace uploads.
 *   **CI-enforced workflow invariants:** Update `tests/architecture/test_ci_and_wheel_packaging.py` to enforce 40-char SHA pinning, `timeout-minutes`, `persist-credentials: false`, SARIF gating, `sdist` checks, `publish-pypi` before `publish-release`, PyPI digest verification, and file-level `pytest` sharding automatically in CI.
 

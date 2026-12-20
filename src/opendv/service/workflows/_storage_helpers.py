@@ -8,7 +8,7 @@ import tempfile
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from opendv.models.errors import ErrorCode, OpenDVError
 from opendv.models.events import AuditLogRecord
@@ -41,7 +41,12 @@ from opendv.service.workflows._vault_revisions import (
     resolve_evolution_lock_for_wave,
 )
 from opendv.storage import ALL_TARGET_IDS
+from opendv.storage.emitters._estate_verify_sql import (
+    emit_estate_verification_pack,
+    execute_estate_pack_duckdb,
+)
 from opendv.storage.local_runner import SourceAttachment
+from opendv.storage.prover._witness_prover import scrub_prover_exception
 
 _STRUCTURED_KINDS: frozenset[str] = frozenset({"sqlite", "duckdb", "parquet", "csv", "xlsx"})
 
@@ -68,13 +73,15 @@ def classify_target_artifact_kind(
     lower = relpath.lower()
     if lower.endswith("manifest.json"):
         return "manifest"
+    if lower.endswith(".port.json"):
+        return "metadata"
     if target_id == "parquet":
         return "parquet" if lower.endswith(".parquet") else "manifest"
     if target_id == "dbt":
         return "dbt"
     if target_id == "iceberg":
         return "metadata"
-    if "ddl" in lower:
+    if "ddl" in lower or "00_mounted_stubs" in lower:
         return "ddl"
     return "dml"
 
@@ -428,10 +435,71 @@ def persist_target_manifest_artifact(
         )
 
 
+def emit_and_validate_estate_tests(
+    ir: CertifiedVaultIR,
+    target_id: str,
+    target_dir: Path,
+    *,
+    dbt_sql_dialect: str = "duckdb",
+    locks: EvolutionLockSpec | None = None,
+    high_water_mark: str = "1970-01-01T00:00:00Z",
+    prefix_len: int = 8,
+    core_schema_override: str | None = None,
+    include_estate_tests: bool = False,
+) -> tuple[str | None, list[str]]:
+    """Optionally emit and validate Step-7 estate SQL/dbt tests under target_dir."""
+    if not include_estate_tests:
+        return None, []
+    pack = emit_estate_verification_pack(
+        ir,
+        target_id,
+        dbt_sql_dialect=dbt_sql_dialect,  # type: ignore[arg-type]
+        locks=locks,
+        high_water_mark=high_water_mark,
+        prefix_len=prefix_len,
+        core_schema_override=core_schema_override,
+        output_dir=target_dir,
+    )
+    relpaths = ["verification/estate_verification_pack.sql"]
+    if target_id == "dbt":
+        relpaths.append("verification/estate_schema_tests.yml")
+    return pack.sha256, relpaths
+
+
+def execute_estate_tests_local(
+    db_path: Path,
+    pack_sql: str,
+    *,
+    execute_estate_tests: bool = False,
+    dialect: str = "duckdb_local",
+    timeout_seconds: float = 15.0,
+) -> list[dict[str, Any]]:
+    """Run read-only estate SQL checks only when execute_estate_tests is explicitly True."""
+    if not execute_estate_tests:
+        return []
+    try:
+        return execute_estate_pack_duckdb(
+            db_path,
+            pack_sql,
+            dialect=dialect,
+            timeout_seconds=timeout_seconds,
+        )
+    except Exception as exc:
+        if isinstance(exc, OpenDVError):
+            raise
+        raise OpenDVError(
+            f"Estate verification query execution failed: {scrub_prover_exception(str(exc))}",
+            error_code=ErrorCode.VERIFICATION_GATE_FAILED,
+            context={"reason": "estate_verification_failed"},
+        ) from exc
+
+
 __all__ = [
     "StorageIrContext",
     "classify_target_artifact_kind",
     "deterministic_receipt_id",
+    "emit_and_validate_estate_tests",
+    "execute_estate_tests_local",
     "persist_target_manifest_artifact",
     "preflight_storage_seal",
     "resolve_storage_ir_context",

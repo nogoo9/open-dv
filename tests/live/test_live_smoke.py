@@ -106,10 +106,11 @@ async def test_live_smoke_public_am_full_stack_and_skills(
         skills_env = cli_api_json(["skills", "list"], env=cli_env)
         assert skills_env["ok"] is True
         skill_names = {item["name"] for item in skills_env["data"]}
-        assert len(skill_names) == 7
+        assert len(skill_names) == 8
         assert "data-vault-2-modeling" in skill_names
         assert "opendv-constraints" in skill_names
         assert "opendv-scoring" in skill_names
+        assert "opendv-conformance" in skill_names
 
         with run_loopback_api_server(svc) as base_url:
             async with httpx.AsyncClient(base_url=base_url, timeout=300.0) as client:
