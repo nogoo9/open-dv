@@ -209,7 +209,11 @@ test.describe("Open-DV website E2E", () => {
 			.locator('[data-transcript-filter="true"]')
 			.fill("Clarification Hold");
 		await expect(page.locator('[data-transcript-count="true"]')).toContainText(
-			"Showing 2 of 8 tutorials",
+			"Showing 1 of 8 tutorials",
+		);
+		await page.locator('[data-transcript-filter="true"]').fill("steward hold");
+		await expect(page.locator('[data-transcript-count="true"]')).toContainText(
+			"Showing 1 of 8 tutorials",
 		);
 		await page.locator('[data-transcript-filter="true"]').fill("");
 		await expect(page.locator('[data-transcript-count="true"]')).toContainText(

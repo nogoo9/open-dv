@@ -127,18 +127,26 @@ def safe_open_no_follow(
     exact_stop_root = False
     if stop_roots:
         norm_path = os.path.normcase(path_str)
-        allowed = False
+        matched_root: str | None = None
+        matched_prefix: str | None = None
         for root in stop_roots:
             root_str = os.path.normpath(_upper_win_drive(os.path.abspath(str(root))))
             norm_root = os.path.normcase(root_str)
             if norm_path == norm_root:
-                allowed = True
+                matched_root = root_str
                 exact_stop_root = True
                 break
             prefix = norm_root if norm_root.endswith(os.sep) else norm_root + os.sep
             if norm_path.startswith(prefix):
-                allowed = True
-        if not allowed:
+                matched_root = root_str
+                matched_prefix = root_str if root_str.endswith(os.sep) else root_str + os.sep
+                path_str = matched_prefix + path_str[len(matched_prefix) :]
+                break
+        if matched_root is None:
+            raise _sec_error(f"Path '{path}' escapes allowed containment roots")
+        if exact_stop_root:
+            path_str = matched_root
+        elif matched_prefix is None or not path_str.startswith(matched_prefix):
             raise _sec_error(f"Path '{path}' escapes allowed containment roots")
     safe_path = Path(path_str)
     if not exact_stop_root:
@@ -299,6 +307,7 @@ __all__ = [
     "MAX_ARCHIVE_UNCOMPRESSED_BYTES",
     "WIN_REPARSE_ATTR",
     "_is_reparse_or_symlink",
+    "_upper_win_drive",
     "build_stop_roots",
     "reject_symlinks_on_path_and_ancestors",
     "safe_open_no_follow",

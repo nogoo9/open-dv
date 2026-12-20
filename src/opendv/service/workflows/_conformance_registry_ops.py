@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import uuid
 from pathlib import Path
 from typing import Any
@@ -239,7 +240,15 @@ def propose_conformance_from_project(
             new_tables = {s.source_table_id for s in ir.staging_views}
             new_hubs = {h.hub_name for h in pub.hub_contracts}
             dom_rel = f"domains/{safe_pid}.json"
-            dom_path = reg_dir / dom_rel
+            reg_root = os.path.normpath(os.path.abspath(str(reg_dir)))
+            reg_prefix = reg_root if reg_root.endswith(os.sep) else reg_root + os.sep
+            dom_str = os.path.normpath(os.path.join(reg_root, dom_rel))
+            if not dom_str.startswith(reg_prefix):
+                raise OpenDVError(
+                    f"Domain contract path '{dom_rel}' escapes registry root.",
+                    error_code=ErrorCode.ARCHIVE_SECURITY_VIOLATION,
+                )
+            dom_path = Path(dom_str)
             existing_dom: DomainOwnershipContractSpec | None = None
             existing_dom_sha: str | None = None
             if dom_path.is_file():

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -269,9 +270,11 @@ def test_glossary_approval_hold_remediation_and_cli_help() -> None:
     assert any("ontology glossary" in c and "--action approve" in c for c in cmds)
     assert not any("ontology answer" in c for c in cmds)
 
-    res = CliRunner().invoke(app, ["ontology", "glossary", "--help"])
+    res = CliRunner().invoke(
+        app, ["ontology", "glossary", "--help"], env={"NO_COLOR": "1", "TERM": "dumb"}
+    )
     assert res.exit_code == 0
-    assert "show|bootstrap|approve|reject" in res.output
+    assert "show|bootstrap|approve|reject" in re.sub(r"\x1b\[[0-9;]*m", "", res.output)
 
 
 @pytest.mark.parametrize("default_name", ["include_docs"])
@@ -759,9 +762,11 @@ def test_modeling_decision_patch_req_accepts_title_and_cli_option() -> None:
     )
     assert req.title == "D1 Customer checkout crosswalk"
 
-    help_res = CliRunner().invoke(app, ["vault", "decisions", "revise", "--help"])
+    help_res = CliRunner().invoke(
+        app, ["vault", "decisions", "revise", "--help"], env={"NO_COLOR": "1", "TERM": "dumb"}
+    )
     assert help_res.exit_code == 0
-    assert "--title" in help_res.output
+    assert "--title" in re.sub(r"\x1b\[[0-9;]*m", "", help_res.output)
 
 
 def test_accountability_honors_graph_a_declared_pii_attribute() -> None:
