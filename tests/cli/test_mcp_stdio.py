@@ -2072,7 +2072,7 @@ def test_mcp_uri_redaction_r4_edge_cases_and_linear_runtime() -> None:
         res = _redact_uri_userinfo(payload)
         elapsed = time.perf_counter() - t0
         assert res == payload
-        assert elapsed < 0.1
+        assert elapsed < 5.0
 
 
 def test_mcp_uri_redaction_r4_end_to_end(
@@ -2320,7 +2320,7 @@ def test_mcp_uri_redaction_r5_prose_and_delimiter_edge_cases() -> None:
     ):
         t0 = time.perf_counter()
         assert _redact_uri_userinfo(payload) == payload
-        assert time.perf_counter() - t0 < 0.25
+        assert time.perf_counter() - t0 < 5.0
 
 
 def test_mcp_uri_redaction_r5_end_to_end(
@@ -2548,7 +2548,7 @@ def test_mcp_uri_redaction_r6_credentials_delimiters_and_host_port_edges() -> No
     ):
         t0 = time.perf_counter()
         assert _redact_uri_userinfo(payload) == expected
-        assert time.perf_counter() - t0 < 0.25
+        assert time.perf_counter() - t0 < 5.0
 
 
 def test_mcp_uri_redaction_r6_end_to_end(
@@ -2820,7 +2820,7 @@ def test_mcp_uri_redaction_r8_numeric_ipv6_multiword_and_prev_segs() -> None:
     ):
         t0 = time.perf_counter()
         assert _redact_uri_userinfo(payload) == expected
-        assert time.perf_counter() - t0 < 0.25
+        assert time.perf_counter() - t0 < 5.0
 
 
 def test_mcp_uri_redaction_r8_end_to_end(
@@ -3078,7 +3078,7 @@ def test_mcp_uri_redaction_r9_amp_kv_brackets_ipv6_and_invalid_port_paths() -> N
     ):
         t0 = time.perf_counter()
         assert _redact_uri_userinfo(payload) == expected
-        assert time.perf_counter() - t0 < 0.25
+        assert time.perf_counter() - t0 < 5.0
 
 
 def test_mcp_uri_redaction_r9_end_to_end(

@@ -50,6 +50,13 @@ Every live test lives in `tests/live/`, carries `@pytest.mark.live_provider` plu
 - **`live_e2e`** (`tests/live/test_live_e2e_journeys.py`, `agy` default): 5 journeys (`L-J1`..`L-J5`) covering Stage 1–3 governance (`MODELING_DECISION`, `/preview`, interrupts, Wave 2), Northwind accountability + tentative `r8`, Stage 1 upload/OCR queue + Gate V4, Mode-1 external agent + bundled `skills export`, and 71-table AdventureWorks sharding (`L-J5` gated by `@pytest.mark.slow`).
 - **`live_parity`** (`tests/live/test_live_harness_parity.py`, 2 unparametrized async tests `P-1` & `P-2`): Resolves harnesses at **test-execution time** (never at collection time) via `resolve_parity_harnesses()`. When `OPENDV_PARITY_HARNESSES` is unset, auto-detects configured harnesses across `agy`, `claude-cli`, `claude`, and `gemini` (requiring `>= 2` configured, failing fast with `--extra sdk` / credential remediation rather than skipping). When `OPENDV_PARITY_HARNESSES` is explicitly set (e.g. `agy,claude-cli,claude,gemini`), fails fast on any missing binary, `--extra sdk` package, or credential.
 
+### 2.5 Deterministic Performance & Timing Assertions (No Tight Wall-Clock Gates in CI)
+Shared CI runners (`ubuntu-latest`, `windows-latest`) experience variable CPU throttling and disk I/O jitter. Never make normal CI shards flaky with tight wall-clock thresholds:
+
+- **No tight wall-clock SLAs in functional tests:** Do not assert millisecond or sub-5s budgets (`< 50 ms`, `< 300 ms`, `< 0.1s`, `< 0.5s`) in regular unit, API, CLI, or E2E tests. Verify correctness with deterministic checks instead (HTTP status, row/query counts, `EXPLAIN QUERY PLAN`, exact outputs, `tracemalloc` peak, or Linux `/proc/self/status` `VmHWM` in an isolated subprocess rather than inherited `ru_maxrss`).
+- **Generous anti-hang / ReDoS / timeout ceilings:** When guarding against catastrophic backtracking (`O(N²)` regexes), deadlocks, or unbounded scans, use wide ceilings that still fail loudly on hangs without flaking on busy runners (`>= 5.0s` for `20k–150k`-char micro/ReDoS inputs and lock timeouts; `>= 10.0–60.0s` for large-scale fixture generation or containment).
+- **Opt-in SLA enforcement for `@pytest.mark.benchmark`:** Place strict latency budgets in tests marked `@pytest.mark.benchmark`, print measured timings unconditionally for visibility, and gate strict assertions behind `os.environ.get("OPENDV_ENFORCE_PERF_SLAS") == "1"`. Keep functional and memory assertions inside those tests always-on.
+
 ---
 
 ## 3. Running Tests (Fast Dev Loop vs. Full Offline Gate)
@@ -68,6 +75,8 @@ uv run pytest tests/architecture/ tests/docs/ tests/parity/test_public_datasets_
 
 # 3. Full offline Python CI gate (0 skips expected)
 uv run pytest tests/ -m "not live_provider" -o addopts="" -q -rs
+# Opt-in strict latency SLA check for @pytest.mark.benchmark tests (run on quiet hardware, not shared CI)
+$env:OPENDV_ENFORCE_PERF_SLAS = '1'; uv run pytest tests/ -m benchmark -o addopts="" -q -rs -s
 
 # 4. Coverage diff & randomized order check (during refactors/consolidations)
 uv run pytest tests/ -m "not live_provider" --cov=src/opendv --cov-branch --cov-report=json:cov.json -o addopts="" -q
@@ -96,6 +105,8 @@ uv run pytest tests/architecture/ tests/docs/ tests/parity/test_public_datasets_
 
 # 3. Full offline Python CI gate (0 skips expected)
 uv run pytest tests/ -m "not live_provider" -o addopts="" -q -rs
+# Opt-in strict latency SLA check for @pytest.mark.benchmark tests (run on quiet hardware, not shared CI)
+OPENDV_ENFORCE_PERF_SLAS=1 uv run pytest tests/ -m benchmark -o addopts="" -q -rs -s
 
 # 4. Coverage diff & randomized order check (during refactors/consolidations)
 uv run pytest tests/ -m "not live_provider" --cov=src/opendv --cov-branch --cov-report=json:cov.json -o addopts="" -q

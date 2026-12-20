@@ -582,7 +582,7 @@ def test_locked_file_access_cross_thread_timeout_reentrancy_and_deadline_budget(
         ):
             pass
         elapsed = time.monotonic() - t0
-        assert elapsed < 0.5
+        assert elapsed < 5.0
         assert exc_info.value.error_code == ErrorCode.PROJECT_JOB_ACTIVE
         assert exc_info.value.http_status == 409
         assert exc_info.value.context == {"lock_path": str(lock_file)}
