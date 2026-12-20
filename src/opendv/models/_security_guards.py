@@ -137,17 +137,19 @@ def safe_open_no_follow(
                 exact_stop_root = True
                 break
             prefix = norm_root if norm_root.endswith(os.sep) else norm_root + os.sep
-            if norm_path.startswith(prefix):
+            if norm_path.startswith(prefix) and matched_root is None:
                 matched_root = root_str
                 matched_prefix = root_str if root_str.endswith(os.sep) else root_str + os.sep
-                path_str = matched_prefix + path_str[len(matched_prefix) :]
-                break
         if matched_root is None:
             raise _sec_error(f"Path '{path}' escapes allowed containment roots")
         if exact_stop_root:
             path_str = matched_root
-        elif matched_prefix is None or not path_str.startswith(matched_prefix):
-            raise _sec_error(f"Path '{path}' escapes allowed containment roots")
+        else:
+            if matched_prefix is None:
+                raise _sec_error(f"Path '{path}' escapes allowed containment roots")
+            path_str = matched_prefix + path_str[len(matched_prefix) :]
+            if not path_str.startswith(matched_prefix):
+                raise _sec_error(f"Path '{path}' escapes allowed containment roots")
     safe_path = Path(path_str)
     if not exact_stop_root:
         reject_symlinks_on_path_and_ancestors(

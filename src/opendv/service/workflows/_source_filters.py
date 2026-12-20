@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Final
 
 from opendv.models._security_guards import (
+    _upper_win_drive,
     build_stop_roots,
     reject_symlinks_on_path_and_ancestors,
     safe_open_no_follow,
@@ -73,8 +74,34 @@ def load_tables_manifest(manifest_path: str, workspace_root: Path) -> list[str]:
     roots = _allowed_manifest_roots(workspace_root)
     stop_roots = build_stop_roots(roots)
     cand = anchor_workspace_path(raw, workspace_root)
-    reject_symlinks_on_path_and_ancestors(Path(cand), stop_roots=stop_roots)
-    resolved = validate_workspace_containment(cand, allowed_roots=roots)
+    cand_abs = os.path.normpath(_upper_win_drive(os.path.abspath(cand)))
+    cand_real_n = os.path.normcase(os.path.realpath(cand_abs))
+    matched_pref: str | None = None
+    for root in roots:
+        raw_rn = os.path.normpath(_upper_win_drive(os.path.abspath(str(root))))
+        res_rn = os.path.normpath(_upper_win_drive(os.path.realpath(str(root))))
+        res_rn_norm = os.path.normcase(res_rn)
+        try:
+            in_root = os.path.commonpath([cand_real_n, res_rn_norm]) == res_rn_norm
+        except ValueError:
+            continue
+        if not in_root:
+            continue
+        for rn in (raw_rn, res_rn):
+            rp = rn if rn.endswith(os.sep) else rn + os.sep
+            if os.path.normcase(cand_abs).startswith(os.path.normcase(rp)):
+                matched_pref = rp
+                cand_abs = os.path.normpath(rp + cand_abs[len(rp) :])
+                break
+        if matched_pref is not None:
+            break
+    if matched_pref is None or not cand_abs.startswith(matched_pref):
+        raise OpenDVError(
+            f"Tables manifest path '{manifest_path}' escapes allowed workspace roots.",
+            error_code=ErrorCode.SYNTAX_INVALID_ARGUMENT,
+        )
+    reject_symlinks_on_path_and_ancestors(Path(cand_abs), stop_roots=stop_roots)
+    resolved = validate_workspace_containment(cand_abs, allowed_roots=roots)
     reject_symlinks_on_path_and_ancestors(resolved, stop_roots=stop_roots)
     if not resolved.is_file():
         raise OpenDVError(

@@ -825,6 +825,20 @@ def _current_process_rss_bytes() -> int:
     import resource
     import sys
 
+    if sys.platform.startswith("linux"):
+        try:
+            status_text = Path("/proc/self/status").read_text(encoding="utf-8")
+            metrics: dict[str, int] = {}
+            for line in status_text.splitlines():
+                if line.startswith(("VmHWM:", "VmRSS:")):
+                    key, rest = line.split(":", 1)
+                    metrics[key] = int(rest.strip().split()[0]) * 1024
+            if "VmHWM" in metrics:
+                return metrics["VmHWM"]
+            if "VmRSS" in metrics:
+                return metrics["VmRSS"]
+        except (OSError, ValueError):
+            pass
     unit = 1 if sys.platform == "darwin" else 1024
     return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss) * unit  # type: ignore[attr-defined]
 
