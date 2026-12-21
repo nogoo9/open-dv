@@ -24,6 +24,7 @@ export type * from "./types";
 
 export const SITE_ROUTES = {
 	overview: "/",
+	docs: "/guides/introduction/",
 	tutorials: "/tutorials/",
 	blog: "/blog/",
 	whitepaper: "/blog/technical-whitepaper/",
@@ -100,6 +101,7 @@ export const DOC_REFS: readonly DocRef[] = [
 
 export const PRIMARY_NAV_LINKS: readonly NavLinkSpec[] = [
 	{ label: "Overview", target: SITE_ROUTES.overview, routeKey: "home" },
+	{ label: "Docs", target: SITE_ROUTES.docs, routeKey: "docs" },
 	{ label: "Tutorials", target: SITE_ROUTES.tutorials, routeKey: "tutorials" },
 	{ label: "Blog", target: SITE_ROUTES.blog, routeKey: "blog" },
 	{ label: "About", target: SITE_ROUTES.about, routeKey: "about" },

@@ -1,0 +1,27 @@
+---
+import Default from "@astrojs/starlight/components/SocialIcons.astro";
+
+const rawBase = (process.env.OPENDV_SITE_BASE_PATH ?? "").trim();
+const basePrefix =
+	rawBase === "" || rawBase === "/"
+		? ""
+		: `/${rawBase.replace(/^\/+|\/+$/g, "")}`;
+---
+
+<a class="sl-nav-link" href={`${basePrefix}/`}>Overview</a>
+<a class="sl-nav-link" href={`${basePrefix}/tutorials/`}>Tutorials</a>
+<a class="sl-nav-link" href={`${basePrefix}/blog/`}>Blog</a>
+<Default />
+
+<style>
+	.sl-nav-link {
+		color: var(--sl-color-gray-2);
+		font-size: var(--sl-text-sm);
+		font-weight: 500;
+		text-decoration: none;
+		white-space: nowrap;
+	}
+	.sl-nav-link:hover {
+		color: var(--sl-color-white);
+	}
+</style>

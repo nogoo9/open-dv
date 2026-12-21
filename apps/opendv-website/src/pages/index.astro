@@ -1,0 +1,22 @@
+---
+import EditorialLayout from "../layouts/EditorialLayout.astro";
+import { getBasePath } from "../lib/base-path";
+import { resolveYoutubeMap } from "../lib/youtube";
+import { HomePage } from "../views/HomePage";
+
+const basePath = getBasePath();
+const siteOrigin = process.env.OPENDV_SITE_ORIGIN;
+const allowYoutube = Boolean(resolveYoutubeMap().intro);
+---
+
+<EditorialLayout
+	title="open-dv — Agentic Data Vault 2.0 Compiler & Lifecycle Manager"
+	description="Open-source Apache-2.0 agentic Data Vault 2.0 compiler and lifecycle manager: infer shared ontologies, synthesize 5-zone Data Vaults (Z0-Z4), prove rows in DuckDB, and evolve across waves without ALTER rewrites."
+	canonicalPath="/"
+	activeRoute="home"
+	allowYoutubeCsp={allowYoutube}
+	basePath={basePath}
+	siteOrigin={siteOrigin}
+>
+	<HomePage bare basePath={basePath} siteOrigin={siteOrigin} />
+</EditorialLayout>

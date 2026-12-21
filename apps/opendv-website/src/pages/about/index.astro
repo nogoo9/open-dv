@@ -1,0 +1,20 @@
+---
+import EditorialLayout from "../../layouts/EditorialLayout.astro";
+import { SITE_META, SITE_ROUTES } from "../../data/site-data";
+import { getBasePath } from "../../lib/base-path";
+import { AboutPage } from "../../views/AboutPage";
+
+const basePath = getBasePath();
+const siteOrigin = process.env.OPENDV_SITE_ORIGIN;
+---
+
+<EditorialLayout
+	title={`Team & About — ${SITE_META.name} ${SITE_META.version}`}
+	description="Meet the collective behind open-dv: 13 cats, 2 humans, and the Claude, Gemini, and Google Antigravity AI agents."
+	canonicalPath={SITE_ROUTES.about}
+	activeRoute="about"
+	basePath={basePath}
+	siteOrigin={siteOrigin}
+>
+	<AboutPage bare basePath={basePath} siteOrigin={siteOrigin} />
+</EditorialLayout>

@@ -9,9 +9,11 @@ import { resolveYoutubeMap } from "../lib/youtube";
 export function TutorialsPage({
 	basePath,
 	siteOrigin,
+	bare,
 }: {
 	readonly basePath?: string | undefined;
 	readonly siteOrigin?: string | undefined;
+	readonly bare?: boolean | undefined;
 }): React.JSX.Element {
 	const ytMap = resolveYoutubeMap();
 	const hasYoutube = Object.keys(ytMap).length > 0;
@@ -24,6 +26,7 @@ export function TutorialsPage({
 			canonicalPath={SITE_ROUTES.tutorials}
 			activeRoute="tutorials"
 			allowYoutubeCsp={hasYoutube}
+			bare={bare}
 			{...(basePath !== undefined ? { basePath } : {})}
 			{...(siteOrigin !== undefined ? { siteOrigin } : {})}
 		>

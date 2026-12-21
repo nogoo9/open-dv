@@ -81,7 +81,7 @@ test.describe("Open-DV website E2E", () => {
 					: false,
 			};
 		});
-		expect(tabletNav).toEqual({ count: 4, singleRow: true, menuHidden: true });
+		expect(tabletNav).toEqual({ count: 5, singleRow: true, menuHidden: true });
 
 		await page.setViewportSize({ width: 390, height: 844 });
 		const menuBox = await page.locator(".menu-button").boundingBox();
@@ -259,6 +259,32 @@ test.describe("Open-DV website E2E", () => {
 		});
 		expect(imgStats).toHaveLength(18);
 		expect(imgStats.every(Boolean)).toBe(true);
+		health.assertClean();
+	});
+
+	test("light/dark theme toggle persists into Starlight docs and Pagefind assets load", async ({
+		page,
+	}) => {
+		const health = trackHealth(page);
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await page.goto("/open-dv/");
+		await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+		await page.locator("[data-theme-toggle]").click();
+		await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+		await expect
+			.poll(() =>
+				page.evaluate(() => getComputedStyle(document.body).backgroundColor),
+			)
+			.toBe("rgb(20, 19, 17)");
+		await page
+			.locator('#site-menu a[href="/open-dv/guides/introduction/"]')
+			.click();
+		await expect(page).toHaveURL(/\/open-dv\/guides\/introduction\/$/);
+		await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+		await expect(page.locator(".sl-markdown-content")).toContainText("Open-DV");
+		await page.goto("/open-dv/");
+		await page.locator("[data-theme-toggle]").click();
+		await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 		health.assertClean();
 	});
 });

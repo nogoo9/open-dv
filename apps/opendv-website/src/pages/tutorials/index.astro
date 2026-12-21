@@ -1,0 +1,23 @@
+---
+import { SITE_ROUTES } from "../../data/site-data";
+import EditorialLayout from "../../layouts/EditorialLayout.astro";
+import { getBasePath } from "../../lib/base-path";
+import { resolveYoutubeMap } from "../../lib/youtube";
+import { TutorialsPage } from "../../views/TutorialsPage";
+
+const basePath = getBasePath();
+const siteOrigin = process.env.OPENDV_SITE_ORIGIN;
+const hasYoutube = Object.keys(resolveYoutubeMap()).length > 0;
+---
+
+<EditorialLayout
+	title="Feature Tutorials — open-dv"
+	description="8 live-recorded, voiced Open-DV tutorials covering the 4-Stage Web Workbench (v2.2.0) and Pure-CLI Co-Pilot (Antigravity / Gemini Helium + opendv-copilot, v2.4.0) workflow with zoomed output commentary and closed captions."
+	canonicalPath={SITE_ROUTES.tutorials}
+	activeRoute="tutorials"
+	allowYoutubeCsp={hasYoutube}
+	basePath={basePath}
+	siteOrigin={siteOrigin}
+>
+	<TutorialsPage bare basePath={basePath} siteOrigin={siteOrigin} />
+</EditorialLayout>

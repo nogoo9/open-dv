@@ -15,7 +15,7 @@ export interface DocRef {
 	readonly topic: string;
 }
 
-export type PrimaryRouteKey = "home" | "tutorials" | "blog" | "about";
+export type PrimaryRouteKey = "home" | "docs" | "tutorials" | "blog" | "about";
 
 export interface NavLinkSpec {
 	readonly label: string;

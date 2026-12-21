@@ -9,10 +9,12 @@ export function BlogIndexPage({
 	posts,
 	basePath,
 	siteOrigin,
+	bare,
 }: {
 	readonly posts: readonly CompiledBlogPost[];
 	readonly basePath?: string | undefined;
 	readonly siteOrigin?: string | undefined;
+	readonly bare?: boolean | undefined;
 }): React.JSX.Element {
 	const featured = posts.find((p) => p.entry.featured);
 	const remaining = posts.filter((p) => p !== featured);
@@ -59,6 +61,7 @@ export function BlogIndexPage({
 			description="Open-DV Engineering Blog: V2 Technical Whitepaper, multi-part deep dives on Agentic Data Vault 2.0 Modeling and Ontology Construction, architecture guides, reference specs, and release changelogs."
 			canonicalPath={SITE_ROUTES.blog}
 			activeRoute="blog"
+			bare={bare}
 			{...(basePath !== undefined ? { basePath } : {})}
 			{...(siteOrigin !== undefined ? { siteOrigin } : {})}
 		>

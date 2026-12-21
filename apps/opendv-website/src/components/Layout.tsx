@@ -23,10 +23,14 @@ export interface LayoutProps {
 	readonly ogType?: "website" | "article" | undefined;
 	readonly ogImage?: string | undefined;
 	readonly publishedTime?: string | undefined;
+	readonly bare?: boolean | undefined;
 	readonly children?: React.ReactNode | undefined;
 }
 
 export function DocumentShell(props: LayoutProps): React.JSX.Element {
+	if (props.bare) {
+		return <>{props.children}</>;
+	}
 	const {
 		title,
 		description,

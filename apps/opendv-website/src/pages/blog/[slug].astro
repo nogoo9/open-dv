@@ -1,0 +1,49 @@
+---
+import EditorialLayout from "../../layouts/EditorialLayout.astro";
+import { SITE_META } from "../../data/site-data";
+import { getBasePath } from "../../lib/base-path";
+import {
+	type CompiledBlogPost,
+	loadPublishedBlogPosts,
+} from "../../lib/blog-loader";
+import { BlogPostPage } from "../../views/BlogPostPage";
+
+export function getStaticPaths() {
+	const posts = loadPublishedBlogPosts();
+	return posts.map((post) => ({
+		params: { slug: post.entry.slug },
+		props: { post, allPosts: posts },
+	}));
+}
+
+interface Props {
+	post: CompiledBlogPost;
+	allPosts: readonly CompiledBlogPost[];
+}
+
+const { post, allPosts } = Astro.props;
+const basePath = getBasePath();
+const siteOrigin = process.env.OPENDV_SITE_ORIGIN;
+---
+
+<EditorialLayout
+	title={`${post.entry.title} — ${SITE_META.name}`}
+	description={post.entry.summary}
+	canonicalPath={post.urlPath}
+	activeRoute="blog-post"
+	allowYoutubeCsp={post.ast.hasYoutubeEmbeds}
+	loadMermaid={post.ast.hasMermaid}
+	ogType="article"
+	ogImage={post.entry.ogImage ?? "/video/opendv-intro-poster.webp"}
+	publishedTime={post.entry.publishedAt}
+	basePath={basePath}
+	siteOrigin={siteOrigin}
+>
+	<BlogPostPage
+		bare
+		post={post}
+		allPosts={allPosts}
+		basePath={basePath}
+		siteOrigin={siteOrigin}
+	/>
+</EditorialLayout>
