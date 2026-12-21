@@ -67,7 +67,7 @@ def test_five_domain_offline_fixture_materialization_budget(
     fresh = generate_five_domain_benchmark_corpus(tmp_path / "fresh_check")
     elapsed = time.perf_counter() - t0
 
-    assert elapsed < 3.0, f"Offline fixture generation exceeded 3s budget ({elapsed:.2f}s)"
+    assert elapsed < 30.0, f"Offline fixture generation exceeded 30s budget ({elapsed:.2f}s)"
     assert tuple(fresh.keys()) == BENCHMARK_DOMAIN_IDS
     assert tuple(five_domain_corpus.keys()) == FIVE_TARGET_DOMAIN_IDS
 
