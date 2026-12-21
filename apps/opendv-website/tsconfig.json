@@ -1,4 +1,5 @@
 {
+	"extends": "astro/tsconfigs/strict",
 	"compilerOptions": {
 		"target": "ES2022",
 		"module": "ESNext",
@@ -17,6 +18,12 @@
 		"skipLibCheck": true,
 		"noEmit": true
 	},
-	"include": ["src/**/*", "tests/**/*", "e2e/**/*", "playwright.config.ts"],
+	"include": [
+		".astro/types.d.ts",
+		"src/**/*",
+		"tests/**/*",
+		"e2e/**/*",
+		"playwright.config.ts"
+	],
 	"exclude": ["dist", "node_modules"]
 }

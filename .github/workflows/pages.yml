@@ -48,7 +48,9 @@ jobs:
       - name: Build static website for GitHub Pages
         env:
           OPENDV_SITE_BASE_PATH: /open-dv
-        run: bun run --cwd apps/opendv-website build
+        run: |
+          bun run --cwd apps/opendv-website build
+          OPENDV_SITE_BASE_PATH=/open-dv bun run --cwd apps/opendv-website verify:links
 
       - name: Run website unit & build tests
         run: bun test apps/opendv-website/tests
@@ -73,7 +75,9 @@ jobs:
         env:
           OPENDV_SITE_BASE_PATH: /
           OPENDV_SITE_ORIGIN: https://opendv.nogoo9.xyz
-        run: bun run --cwd apps/opendv-website build
+        run: |
+          bun run --cwd apps/opendv-website build
+          OPENDV_SITE_BASE_PATH=/ bun run --cwd apps/opendv-website verify:links
 
       - name: Upload GitHub Pages artifact
         if: github.event_name != 'pull_request'

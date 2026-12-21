@@ -1,0 +1,181 @@
+---
+import { PRIMARY_NAV_LINKS, SITE_META } from "../data/site-data";
+import { withBase } from "../lib/base-path";
+
+interface Props {
+	activeRoute: string;
+	canonicalPath: string;
+	basePath?: string | undefined;
+}
+
+const { activeRoute, canonicalPath, basePath } = Astro.props;
+const quickstartHref =
+	canonicalPath !== "/"
+		? `${withBase("/", basePath)}#quick-start`
+		: "#quick-start";
+---
+
+<header class="site-header" data-site-header>
+	<div class="header-inner">
+		<a class="site-brand" href={withBase("/", basePath)}>
+			<svg
+				class="brand-mark"
+				width="24"
+				height="24"
+				viewBox="0 0 24 24"
+				fill="currentColor"
+				aria-hidden="true"
+			>
+				<ellipse cx="4.8" cy="10.4" rx="2.05" ry="2.75" transform="rotate(-24 4.8 10.4)"></ellipse>
+				<ellipse cx="9.3" cy="6.4" rx="2.15" ry="2.95" transform="rotate(-10 9.3 6.4)"></ellipse>
+				<ellipse cx="14.7" cy="6.4" rx="2.15" ry="2.95" transform="rotate(10 14.7 6.4)"></ellipse>
+				<ellipse cx="19.2" cy="10.4" rx="2.05" ry="2.75" transform="rotate(24 19.2 10.4)"></ellipse>
+				<path d="M12 11.2c-2.65 0-4.95 1.95-5.75 4.45-.58 1.8.65 3.65 2.55 3.65 1.15 0 2.08-.45 3.2-.45s2.05.45 3.2.45c1.9 0 3.13-1.85 2.55-3.65-.8-2.5-3.1-4.45-5.75-4.45Z"></path>
+			</svg>
+			<span class="brand-name">{SITE_META.name}</span>
+			<span class="brand-version">{SITE_META.version}</span>
+		</a>
+
+		<nav class="site-nav" aria-label="Primary">
+			<button
+				type="button"
+				class="menu-button"
+				popovertarget="site-menu"
+				popovertargetaction="toggle"
+				aria-controls="site-menu"
+				aria-expanded="false"
+				aria-label="Toggle navigation menu"
+			>
+				<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+					<path d="M2.5 4h11M2.5 8h11M2.5 12h11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
+				</svg>
+				<span>Menu</span>
+			</button>
+
+			<ul id="site-menu" class="site-menu" popover="auto">
+				{PRIMARY_NAV_LINKS.map((item) => {
+					const isCurrent = item.routeKey === activeRoute;
+					const isParentActive =
+						item.routeKey === "blog" && activeRoute === "blog-post";
+					return (
+						<li>
+							<a
+								href={withBase(item.target, basePath)}
+								aria-current={isCurrent ? "page" : undefined}
+								data-active={isParentActive ? "true" : undefined}
+							>
+								{item.label}
+							</a>
+						</li>
+					);
+				})}
+			</ul>
+		</nav>
+
+		<div class="header-actions">
+			<button
+				type="button"
+				class="theme-toggle"
+				data-theme-toggle
+				aria-label="Switch to dark theme"
+				title="Switch between Light and Dark theme"
+			>
+				<span class="icon-moon" aria-hidden="true">
+					<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+						<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+					</svg>
+				</span>
+				<span class="icon-sun" aria-hidden="true">
+					<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+						<circle cx="12" cy="12" r="4"></circle>
+						<path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+					</svg>
+				</span>
+				<span class="visually-hidden">Switch color scheme</span>
+			</button>
+			<a
+				class="header-github"
+				href={SITE_META.repoUrl}
+				target="_blank"
+				rel="noopener noreferrer"
+			>
+				GitHub
+				<span class="visually-hidden"> (opens in new tab)</span>
+			</a>
+			<a class="header-cta" href={quickstartHref}>
+				Quick Start
+			</a>
+		</div>
+	</div>
+</header>
+
+<script>
+	const STORAGE_KEY = "starlight-theme";
+	const meta = document.querySelector('meta[name="color-scheme"]');
+	const toggleBtn = document.querySelector("[data-theme-toggle]");
+
+	function safeGet(): string | null {
+		try {
+			return localStorage.getItem(STORAGE_KEY);
+		} catch {
+			return null;
+		}
+	}
+
+	function applyTheme(stored: string | null) {
+		const theme = stored === "dark" ? "dark" : "light";
+		if (meta) meta.setAttribute("content", theme);
+		document.documentElement.dataset.theme = theme;
+		if (toggleBtn) {
+			toggleBtn.setAttribute(
+				"aria-label",
+				theme === "dark" ? "Switch to light theme" : "Switch to dark theme",
+			);
+		}
+	}
+
+	applyTheme(safeGet());
+
+	toggleBtn?.addEventListener("click", () => {
+		const current = safeGet() === "dark" ? "dark" : "light";
+		const target = current === "dark" ? "light" : "dark";
+		try {
+			localStorage.setItem(STORAGE_KEY, target);
+		} catch {}
+		applyTheme(target);
+	});
+
+	window.addEventListener("storage", (event) => {
+		if (event.key === STORAGE_KEY) applyTheme(event.newValue);
+	});
+
+	const menuBtn = document.querySelector<HTMLButtonElement>(".menu-button");
+	const siteMenu = document.getElementById("site-menu");
+	const mobileNavMq = window.matchMedia("(max-width: 53.8124rem)");
+
+	function syncMenuPopover() {
+		if (!siteMenu) return;
+		if (mobileNavMq.matches) {
+			siteMenu.setAttribute("popover", "auto");
+		} else {
+			siteMenu.removeAttribute("popover");
+			menuBtn?.setAttribute("aria-expanded", "false");
+		}
+	}
+
+	syncMenuPopover();
+	mobileNavMq.addEventListener("change", syncMenuPopover);
+	siteMenu?.addEventListener("toggle", (event) => {
+		const isOpen = (event as ToggleEvent).newState === "open";
+		menuBtn?.setAttribute("aria-expanded", String(isOpen));
+	});
+	siteMenu?.querySelectorAll("a").forEach((link) => {
+		link.addEventListener("click", () => {
+			if (mobileNavMq.matches && typeof siteMenu.hidePopover === "function") {
+				try {
+					siteMenu.hidePopover();
+				} catch {}
+			}
+		});
+	});
+</script>

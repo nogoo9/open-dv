@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.astro/
+src/content/docs/
+src/data/releases.json
+public/favicon.svg
+public/.nojekyll
+public/assets/mermaid.min.js
+test-results/
+playwright-report/

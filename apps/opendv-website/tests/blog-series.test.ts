@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BLOG_POSTS, BLOG_SERIES_INTROS } from "../src/data/blog-data";
 import { loadPublishedBlogPosts } from "../src/lib/blog-loader";
-import { BlogPostPage } from "../src/pages/BlogPostPage";
+import { BlogPostPage } from "../src/views/BlogPostPage";
 
 describe("Open-DV multi-part blog series invariants", () => {
 	test("registers keyed series intros and contiguous parts for both 4-part and 3-part series", () => {

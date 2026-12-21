@@ -1,0 +1,33 @@
+---
+import EditorialLayout from "../layouts/EditorialLayout.astro";
+import { SITE_ROUTES } from "../data/site-data";
+import { getBasePath, withBase } from "../lib/base-path";
+
+const basePath = getBasePath();
+const siteOrigin = process.env.OPENDV_SITE_ORIGIN;
+---
+
+<EditorialLayout
+	title="404 — Page Not Found | open-dv"
+	description="Requested page was not found on open-dv."
+	canonicalPath="/404.html"
+	activeRoute="not-found"
+	basePath={basePath}
+	siteOrigin={siteOrigin}
+>
+	<section class="band hero-band">
+		<div class="wrap">
+			<p class="eyebrow">404 · Route Not Found</p>
+			<h1>This blueprint route does not exist.</h1>
+			<p class="lede">
+				Return to the Open-DV overview, browse the docs, explore Workbench tutorials, or read the Engineering Blog.
+			</p>
+			<div class="btn-row">
+				<a class="btn btn-primary" href={withBase(SITE_ROUTES.overview, basePath)}>Return Home</a>
+				<a class="btn btn-secondary" href={withBase(SITE_ROUTES.docs, basePath)}>Browse Docs</a>
+				<a class="btn btn-secondary" href={withBase(SITE_ROUTES.tutorials, basePath)}>Watch Workbench Tutorials</a>
+				<a class="btn btn-secondary" href={withBase(SITE_ROUTES.blog, basePath)}>Read Engineering Blog</a>
+			</div>
+		</div>
+	</section>
+</EditorialLayout>

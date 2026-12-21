@@ -15,9 +15,11 @@ import { WhyOpenDvSection } from "../sections/WhyOpenDvSection";
 export function HomePage({
 	basePath,
 	siteOrigin,
+	bare,
 }: {
 	readonly basePath?: string | undefined;
 	readonly siteOrigin?: string | undefined;
+	readonly bare?: boolean | undefined;
 }): React.JSX.Element {
 	const allowYoutube = Boolean(resolveYoutubeMap().intro);
 	return (
@@ -27,6 +29,7 @@ export function HomePage({
 			canonicalPath="/"
 			activeRoute="home"
 			allowYoutubeCsp={allowYoutube}
+			bare={bare}
 			{...(basePath !== undefined ? { basePath } : {})}
 			{...(siteOrigin !== undefined ? { siteOrigin } : {})}
 		>

@@ -1,8 +1,25 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export const PEP440_TAG_RE = /^v\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?$/;
 const BARE_PEP440_RE = /^\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?$/;
+
+export function findRepoRoot(): string {
+	let cur = dirname(fileURLToPath(import.meta.url));
+	for (let i = 0; i < 8; i++) {
+		if (
+			existsSync(join(cur, "pyproject.toml")) &&
+			existsSync(join(cur, "schemas", "v2", "cli-spec.json"))
+		) {
+			return cur;
+		}
+		const parent = dirname(cur);
+		if (parent === cur) break;
+		cur = parent;
+	}
+	return resolve(process.cwd(), "../..");
+}
 
 export interface VersionLookupOptions {
 	readonly pyprojectPath?: string | undefined;
@@ -35,13 +52,13 @@ export function resolveOpenDvVersion(opts?: VersionLookupOptions): string {
 	}
 
 	const pyprojectPath =
-		opts?.pyprojectPath ??
-		resolve(import.meta.dir, "../../../..", "pyproject.toml");
-	const rawToml = readFileSync(pyprojectPath, "utf-8");
-	const parsed = Bun.TOML.parse(rawToml) as {
-		readonly project?: { readonly version?: unknown } | undefined;
-	};
-	const projectVersion = parsed.project?.version;
+		opts?.pyprojectPath ?? resolve(findRepoRoot(), "pyproject.toml");
+	const rawToml = readFileSync(pyprojectPath, "utf-8").replace(/\r\n/g, "\n");
+	const projectSection = rawToml
+		.split(/\n(?=\[)/)
+		.find((s) => /^\[project\]\s*(?:\n|$)/.test(s));
+	const versionMatch = projectSection?.match(/^version\s*=\s*"([^"]+)"/m);
+	const projectVersion = versionMatch?.[1];
 	if (typeof projectVersion !== "string" || projectVersion.trim() === "") {
 		throw new Error(`Missing [project].version string in ${pyprojectPath}.`);
 	}
@@ -56,7 +73,7 @@ export function resolveCliSubcommandCount(opts?: {
 }): number {
 	const cliSpecPath =
 		opts?.cliSpecPath ??
-		resolve(import.meta.dir, "../../../..", "schemas", "v2", "cli-spec.json");
+		resolve(findRepoRoot(), "schemas", "v2", "cli-spec.json");
 	const parsed = JSON.parse(readFileSync(cliSpecPath, "utf-8")) as {
 		readonly subcommands?: readonly unknown[] | undefined;
 	};
@@ -74,7 +91,7 @@ export function resolveCliEntryCount(opts?: {
 }): number {
 	const cliSpecPath =
 		opts?.cliSpecPath ??
-		resolve(import.meta.dir, "../../../..", "schemas", "v2", "cli-spec.json");
+		resolve(findRepoRoot(), "schemas", "v2", "cli-spec.json");
 	const parsed = JSON.parse(readFileSync(cliSpecPath, "utf-8")) as {
 		readonly subcommands?:
 			| readonly { readonly path?: readonly string[] | undefined }[]

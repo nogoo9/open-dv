@@ -1,0 +1,160 @@
+---
+import "../styles/tokens.css";
+import "../styles/layout.css";
+import "../styles/components.css";
+import "../styles/diagrams.css";
+import "../styles/blog.css";
+
+import SiteHeader from "../components/SiteHeader.astro";
+import { SiteFooter } from "../components/SiteFooter";
+import { SITE_ROUTES } from "../data/site-data";
+import { withBase, withOrigin } from "../lib/base-path";
+
+interface Props {
+	title: string;
+	description: string;
+	canonicalPath: string;
+	activeRoute: string;
+	allowYoutubeCsp?: boolean | undefined;
+	loadMermaid?: boolean | undefined;
+	basePath?: string | undefined;
+	siteOrigin?: string | undefined;
+	ogType?: "website" | "article" | undefined;
+	ogImage?: string | undefined;
+	publishedTime?: string | undefined;
+}
+
+const {
+	title,
+	description,
+	canonicalPath,
+	activeRoute,
+	allowYoutubeCsp = false,
+	loadMermaid = false,
+	basePath,
+	siteOrigin,
+	ogType = "website",
+	ogImage = "/video/opendv-intro-poster.webp",
+	publishedTime,
+} = Astro.props;
+
+const quickstartHref =
+	canonicalPath !== "/"
+		? `${withBase("/", basePath)}#quick-start`
+		: "#quick-start";
+const canonicalUrl = withOrigin(canonicalPath, basePath, siteOrigin);
+const posterUrl = withOrigin(ogImage, basePath, siteOrigin);
+const rssUrl = withOrigin(SITE_ROUTES.rss, basePath, siteOrigin);
+---
+
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="color-scheme" content="light" />
+		<meta name="referrer" content="no-referrer" />
+		<script is:inline>
+			try {
+				if (localStorage.getItem("starlight-theme") === "dark") {
+					document.documentElement.dataset.theme = "dark";
+					var m = document.querySelector('meta[name="color-scheme"]');
+					if (m) m.setAttribute("content", "dark");
+				}
+			} catch {}
+		</script>
+		{allowYoutubeCsp ? (
+			<meta
+				http-equiv="Content-Security-Policy"
+				content="frame-src https://www.youtube-nocookie.com"
+			/>
+		) : null}
+		<title>{title}</title>
+		<meta name="description" content={description} />
+		<link rel="canonical" href={canonicalUrl} />
+		<link
+			rel="alternate"
+			type="application/rss+xml"
+			title="Open-DV Engineering Blog"
+			href={rssUrl}
+		/>
+		<meta property="og:type" content={ogType} />
+		<meta property="og:title" content={title} />
+		<meta property="og:description" content={description} />
+		<meta property="og:url" content={canonicalUrl} />
+		<meta property="og:image" content={posterUrl} />
+		{publishedTime ? (
+			<meta property="article:published_time" content={publishedTime} />
+		) : null}
+		<meta name="twitter:card" content="summary_large_image" />
+		<link rel="icon" type="image/svg+xml" href={withBase("/favicon.svg", basePath)} />
+		<link
+			rel="preload"
+			href={withBase("/fonts/instrument-serif-latin.woff2", basePath)}
+			as="font"
+			type="font/woff2"
+			crossorigin="anonymous"
+		/>
+		<link
+			rel="preload"
+			href={withBase("/fonts/dm-sans-latin.woff2", basePath)}
+			as="font"
+			type="font/woff2"
+			crossorigin="anonymous"
+		/>
+		<style
+			is:inline
+			set:html={[
+				`@font-face{font-family:"Instrument Serif";font-style:normal;font-weight:400;font-display:swap;src:url("${withBase("/fonts/instrument-serif-latin.woff2", basePath)}") format("woff2");}`,
+				`@font-face{font-family:"Instrument Serif";font-style:italic;font-weight:400;font-display:swap;src:url("${withBase("/fonts/instrument-serif-italic-latin.woff2", basePath)}") format("woff2");}`,
+				`@font-face{font-family:"DM Sans";font-style:normal;font-weight:400 700;font-display:swap;src:url("${withBase("/fonts/dm-sans-latin.woff2", basePath)}") format("woff2");}`,
+				`@font-face{font-family:"JetBrains Mono";font-style:normal;font-weight:400 700;font-display:swap;src:url("${withBase("/fonts/jetbrains-mono-latin.woff2", basePath)}") format("woff2");}`,
+			].join("")}
+		/>
+	</head>
+	<body>
+		<a class="skip-link" href="#main-content">Skip to main content</a>
+		<SiteHeader
+			activeRoute={activeRoute}
+			canonicalPath={canonicalPath}
+			basePath={basePath}
+		/>
+		<main id="main-content" tabindex="-1">
+			<slot />
+		</main>
+		<SiteFooter
+			{...(basePath !== undefined ? { basePath } : {})}
+			quickstartHref={quickstartHref}
+		/>
+		<dialog
+			id="media-lightbox"
+			class="media-lightbox"
+			closedby="any"
+			aria-labelledby="lightbox-title"
+		>
+			<div class="lightbox-bar">
+				<h2 id="lightbox-title" class="lightbox-caption" data-lightbox-caption>
+					Lightbox Preview
+				</h2>
+				<form method="dialog">
+					<button type="submit" class="lightbox-close" data-lightbox-close>
+						✕ Close
+					</button>
+				</form>
+			</div>
+			<div class="lightbox-stage" data-lightbox-stage></div>
+		</dialog>
+
+		{loadMermaid ? (
+			<>
+				<script is:inline defer src={withBase("/assets/mermaid.min.js", basePath)}></script>
+				<script>
+					import "../client/mermaid-init";
+				</script>
+			</>
+		) : null}
+		<script>
+			import "../client/hydrate";
+		</script>
+	</body>
+</html>

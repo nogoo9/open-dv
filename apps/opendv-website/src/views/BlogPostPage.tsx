@@ -11,11 +11,13 @@ export function BlogPostPage({
 	allPosts,
 	basePath,
 	siteOrigin,
+	bare,
 }: {
 	readonly post: CompiledBlogPost;
 	readonly allPosts: readonly CompiledBlogPost[];
 	readonly basePath?: string | undefined;
 	readonly siteOrigin?: string | undefined;
+	readonly bare?: boolean | undefined;
 }): React.JSX.Element {
 	const { entry, ast } = post;
 	const chapterToc = ast.toc.filter((item) => item.level === 2);
@@ -62,6 +64,7 @@ export function BlogPostPage({
 			ogType="article"
 			ogImage={entry.ogImage ?? "/video/opendv-intro-poster.webp"}
 			publishedTime={entry.publishedAt}
+			bare={bare}
 			{...(basePath !== undefined ? { basePath } : {})}
 			{...(siteOrigin !== undefined ? { siteOrigin } : {})}
 		>

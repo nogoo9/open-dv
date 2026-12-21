@@ -7,9 +7,11 @@ import { withBase } from "../lib/base-path";
 export function AboutPage({
 	basePath,
 	siteOrigin,
+	bare,
 }: {
 	readonly basePath?: string | undefined;
 	readonly siteOrigin?: string | undefined;
+	readonly bare?: boolean | undefined;
 }): React.JSX.Element {
 	return (
 		<DocumentShell
@@ -17,6 +19,7 @@ export function AboutPage({
 			description="Meet the collective behind open-dv: 13 cats, 2 humans, and the Claude, Gemini, and Google Antigravity AI agents."
 			canonicalPath={SITE_ROUTES.about}
 			activeRoute="about"
+			bare={bare}
 			{...(basePath !== undefined ? { basePath } : {})}
 			{...(siteOrigin !== undefined ? { siteOrigin } : {})}
 		>

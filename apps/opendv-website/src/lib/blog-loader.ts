@@ -7,7 +7,7 @@ import {
 } from "../data/blog-data";
 import { type BlogDocAst, compileBlogMarkdown } from "./blog-compiler";
 import { validateAndMeasurePublicImage } from "./image-meta";
-import { PEP440_TAG_RE, resolveOpenDvVersion } from "./version";
+import { findRepoRoot, PEP440_TAG_RE, resolveOpenDvVersion } from "./version";
 
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -129,8 +129,8 @@ export function validateBlogEntry(entry: BlogPostEntry): void {
 export function loadPublishedBlogPosts(
 	opts?: LoadBlogPostsOptions,
 ): CompiledBlogPost[] {
-	const appRoot = resolve(import.meta.dir, "../..");
-	const repoRoot = resolve(opts?.repoRoot ?? resolve(appRoot, "../.."));
+	const repoRoot = resolve(opts?.repoRoot ?? findRepoRoot());
+	const appRoot = resolve(repoRoot, "apps", "opendv-website");
 	const publicDir = resolve(opts?.publicDir ?? resolve(appRoot, "public"));
 	const blogDir = resolve(opts?.blogDir ?? resolve(appRoot, "content", "blog"));
 	const entries = opts?.posts ?? BLOG_POSTS;

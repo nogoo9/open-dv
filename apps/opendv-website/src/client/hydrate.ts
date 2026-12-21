@@ -165,7 +165,8 @@ function mountYoutubeFrame(tr: El, startSec = 0): void {
 }
 
 function handleClick(e: Event): void {
-	if (hit(e, "#site-menu a")) id("site-menu")?.hidePopover?.();
+	const menu = hit(e, "#site-menu a") ? id("site-menu") : null;
+	if (menu?.hasAttribute("popover")) menu.hidePopover?.();
 
 	if (e.target instanceof Element && handleStepperClick(e.target)) return;
 

@@ -10,7 +10,7 @@ import { withBase } from "../src/lib/base-path";
 import { loadPublishedBlogPosts } from "../src/lib/blog-loader";
 import { rewriteRepoDocHref } from "../src/lib/repo-doc-helpers";
 import { resolveCliEntryCount, resolveOpenDvVersion } from "../src/lib/version";
-import { HomePage } from "../src/pages/HomePage";
+import { HomePage } from "../src/views/HomePage";
 
 describe("Open-DV HomePage splash architecture", () => {
 	test("renders #whats-new with 3 cards using withBase links", () => {

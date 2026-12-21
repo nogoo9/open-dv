@@ -113,6 +113,37 @@
 	gap: 0.5rem;
 }
 
+.theme-toggle {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-block-size: 44px;
+	min-inline-size: 44px;
+	padding: 0;
+	border-radius: var(--radius);
+	border: 1px solid var(--border-strong);
+	background: var(--bg-canvas);
+	color: var(--ink);
+	cursor: pointer;
+}
+
+.theme-toggle:hover {
+	background: var(--surface-soft);
+	border-color: var(--ink);
+}
+
+.theme-toggle .icon-sun {
+	display: none;
+}
+
+:root[data-theme="dark"] .theme-toggle .icon-moon {
+	display: none;
+}
+
+:root[data-theme="dark"] .theme-toggle .icon-sun {
+	display: inline-flex;
+}
+
 .header-github {
 	display: inline-flex;
 	align-items: center;

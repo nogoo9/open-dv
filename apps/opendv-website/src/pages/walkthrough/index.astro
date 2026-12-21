@@ -1,0 +1,23 @@
+---
+import { SITE_ROUTES } from "../../data/site-data";
+import { getBasePath, withBase, withOrigin } from "../../lib/base-path";
+
+const basePath = getBasePath();
+const siteOrigin = process.env.OPENDV_SITE_ORIGIN;
+const refreshHref = withBase(SITE_ROUTES.tutorials, basePath);
+const canonicalHref = withOrigin(SITE_ROUTES.tutorials, basePath, siteOrigin);
+---
+
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="robots" content="noindex, follow" />
+		<meta http-equiv="refresh" content={`0; url=${refreshHref}`} />
+		<link rel="canonical" href={canonicalHref} />
+		<title>Redirecting to Open-DV Workbench Tutorials</title>
+	</head>
+	<body>
+		<p>Moved permanently to <a href={refreshHref}>{refreshHref}</a>.</p>
+	</body>
+</html>

@@ -10,10 +10,14 @@
 	"files": {
 		"includes": [
 			"**",
+			"!**/.astro/**",
+			"!**/*.astro",
 			"!**/dist/**",
+			"!**/src/content/docs/**",
 			"!**/test-results/**",
 			"!**/playwright-report/**",
-			"!**/src/data/fixtures/**"
+			"!**/src/data/fixtures/**",
+			"!**/src/data/releases.json"
 		]
 	}
 }

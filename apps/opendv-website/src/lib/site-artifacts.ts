@@ -129,7 +129,11 @@ export function buildRobotsTxt(opts: {
 	readonly basePath: string;
 	readonly siteOrigin?: string | undefined;
 }): string {
-	const sitemapUrl = withOrigin("/sitemap.xml", opts.basePath, opts.siteOrigin);
+	const sitemapUrl = withOrigin(
+		"/sitemap-index.xml",
+		opts.basePath,
+		opts.siteOrigin,
+	);
 	return `User-agent: *
 Allow: /
 
